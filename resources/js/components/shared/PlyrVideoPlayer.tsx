@@ -175,7 +175,6 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
     const [hasError, setHasError] = useState<string | null>(null);
     const [isHovered, setIsHovered] = useState(false);
     const [controlsEl, setControlsEl] = useState<Element | null>(null);
-    const [plyrEl, setPlyrEl] = useState<Element | null>(null);
     const [qualityOpen, setQualityOpen] = useState(false);
     const [qualityToast, setQualityToast] = useState<string | null>(null);
 
@@ -282,29 +281,23 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
                 keyboard: { focused: true, global: false },
                 clickToPlay: true,
                 hideControls: true,
-                resetOnEnd: true,
+                resetOnEnd: false,
                 youtube: {
-                    noCookie: true,
+                    noCookie: false,
                     rel: 0,
                     showinfo: 0,
                     iv_load_policy: 3,
                     modestbranding: 1,
                     playsinline: 1,
-                    controls: 0,
-                    disablekb: 1,
                 },
             });
 
             player.on('ready', () => {
                 setHasError(null);
-                // Locate Plyr controls and video container
+                // Locate Plyr controls container so we can portal the Quality Switcher directly inside
                 const controls = containerRef.current?.querySelector('.plyr__controls');
                 if (controls) {
                     setControlsEl(controls);
-                }
-                const plyrDom = containerRef.current?.querySelector('.plyr');
-                if (plyrDom) {
-                    setPlyrEl(plyrDom);
                 }
                 // Replace default arrow icons with circular 10s badges
                 applyCustomSeekIcons(containerRef.current);
@@ -346,7 +339,6 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
                 playerInstanceRef.current = null;
             }
             setControlsEl(null);
-            setPlyrEl(null);
         };
     }, [url, autoplay, youtubeId, vimeoId]);
 
@@ -427,24 +419,24 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
             <div ref={containerRef} className="w-full h-full relative" key={url}>
                 {youtubeId ? (
                     /* YouTube Plyr Embed with Protected Pointer Events */
-                    <div className="plyr__video-embed w-full h-full overflow-hidden">
+                    <div className="plyr__video-embed w-full h-full">
                         <iframe
-                            src={`https://www.youtube-nocookie.com/embed/${youtubeId}?controls=0&modestbranding=1&rel=0&iv_load_policy=3&showinfo=0&disablekb=1&playsinline=1&enablejsapi=1&origin=${typeof window !== 'undefined' ? encodeURIComponent(window.location.origin) : ''}`}
+                            src={`https://www.youtube.com/embed/${youtubeId}?iv_load_policy=3&modestbranding=1&playsinline=1&showinfo=0&rel=0&enablejsapi=1`}
                             allowFullScreen
                             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
                             referrerPolicy="strict-origin-when-cross-origin"
-                            title="Video Player"
+                            title={title || 'Video Player'}
                             className="w-full h-full pointer-events-none"
                         />
                     </div>
                 ) : vimeoId ? (
                     /* Vimeo Plyr Embed */
-                    <div className="plyr__video-embed w-full h-full overflow-hidden">
+                    <div className="plyr__video-embed w-full h-full">
                         <iframe
                             src={`https://player.vimeo.com/video/${vimeoId}?loop=false&byline=false&portrait=false&title=false&speed=true&transparent=0&gesture=media`}
                             allowFullScreen
                             allow="autoplay"
-                            title="Video Player"
+                            title={title || 'Video Player'}
                             className="w-full h-full pointer-events-none"
                         />
                     </div>
@@ -461,20 +453,19 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
                     </video>
                 )}
 
-                {/* Permanent Solid Top Shield: Completely blocks YouTube title, channel avatar, copy link, and share buttons */}
+                {/* Top Shield Mask: Conceals YouTube top bar, channel link, and title */}
                 {(youtubeId || vimeoId) && (
                     <div 
-                        className="absolute top-0 left-0 right-0 h-14 z-[14] pointer-events-none bg-black select-none"
-                        aria-hidden="true"
-                    />
-                )}
-
-                {/* Permanent Solid Bottom-Right Shield: Strictly conceals YouTube logo / "Watch on YouTube" watermark */}
-                {(youtubeId || vimeoId) && (
-                    <div 
-                        className="absolute bottom-0 right-0 w-40 h-20 z-[14] pointer-events-none bg-black select-none"
-                        aria-hidden="true"
-                    />
+                        className={`absolute top-0 left-0 right-0 h-16 z-[12] pointer-events-none bg-gradient-to-b from-black/90 via-black/40 to-transparent flex items-start px-4 pt-3 transition-opacity duration-300 ${
+                            isHovered ? 'opacity-100' : 'opacity-0'
+                        }`}
+                    >
+                        {title && (
+                            <span className="text-xs font-semibold text-white/95 drop-shadow-md truncate max-w-[85%] tracking-wide">
+                                {title}
+                            </span>
+                        )}
+                    </div>
                 )}
 
                 {/* Quality Change Toast Notification */}
@@ -493,6 +484,7 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
                         onClick={handleVideoClick}
                         onDoubleClick={handleDoubleClick}
                         className="absolute inset-x-0 top-0 bottom-16 z-[10] cursor-pointer"
+                        title={title || 'Video Player'}
                     />
                 )}
 
@@ -650,61 +642,9 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
                     touch-action: manipulation;
                     -webkit-tap-highlight-color: transparent;
                 }
-                /* 1. Ensure the player and video wrapper strictly clip overflow */
-                .plyr-protected-wrapper .plyr,
-                .plyr-protected-wrapper .plyr--video,
-                .plyr-protected-wrapper .plyr--youtube,
-                .plyr-protected-wrapper .plyr__video-wrapper,
-                .plyr-protected-wrapper .plyr__video-embed {
-                    overflow: hidden !important;
-                    position: relative !important;
-                }
-
-                /* 2. Scale & overscan the YouTube iframe:
-                      Stretching by 120% and offsetting by -10% top/left physically crops
-                      YouTube's native top title bar and bottom-right logo outside the viewable viewport */
-                .plyr-protected-wrapper .plyr--youtube iframe,
-                .plyr-protected-wrapper .plyr--video iframe,
-                .plyr-protected-wrapper .plyr__video-wrapper iframe,
-                .plyr-protected-wrapper .plyr__video-embed iframe,
-                .plyr-protected-wrapper iframe {
+                /* Ensure YouTube/Vimeo iframe pointer events are strictly disabled */
+                .plyr-protected-wrapper .plyr__video-embed iframe {
                     pointer-events: none !important;
-                    width: 120% !important;
-                    height: 120% !important;
-                    position: absolute !important;
-                    top: -10% !important;
-                    left: -10% !important;
-                    max-width: none !important;
-                    max-height: none !important;
-                    transform: none !important;
-                }
-
-                /* 3. Permanent solid black shield for YouTube top bar (conceals title, avatar, share) */
-                .plyr-protected-wrapper .plyr--youtube .plyr__video-wrapper::before,
-                .plyr-protected-wrapper .plyr--youtube::before {
-                    content: '' !important;
-                    position: absolute !important;
-                    top: 0 !important;
-                    left: 0 !important;
-                    right: 0 !important;
-                    height: 54px !important;
-                    background: #000000 !important;
-                    pointer-events: none !important;
-                    z-index: 2 !important;
-                }
-
-                /* 4. Permanent solid black shield for YouTube bottom-right logo / "Watch on YouTube" watermark */
-                .plyr-protected-wrapper .plyr--youtube .plyr__video-wrapper::after,
-                .plyr-protected-wrapper .plyr--youtube::after {
-                    content: '' !important;
-                    position: absolute !important;
-                    bottom: 0 !important;
-                    right: 0 !important;
-                    width: 140px !important;
-                    height: 65px !important;
-                    background: #000000 !important;
-                    pointer-events: none !important;
-                    z-index: 2 !important;
                 }
 
                 .plyr-protected-wrapper .plyr {
