@@ -283,12 +283,14 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
                 hideControls: true,
                 resetOnEnd: false,
                 youtube: {
-                    noCookie: false,
+                    noCookie: true,
                     rel: 0,
                     showinfo: 0,
                     iv_load_policy: 3,
                     modestbranding: 1,
                     playsinline: 1,
+                    controls: 0,
+                    disablekb: 1,
                 },
             });
 
@@ -419,24 +421,24 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
             <div ref={containerRef} className="w-full h-full relative" key={url}>
                 {youtubeId ? (
                     /* YouTube Plyr Embed with Protected Pointer Events */
-                    <div className="plyr__video-embed w-full h-full">
+                    <div className="plyr__video-embed w-full h-full overflow-hidden">
                         <iframe
-                            src={`https://www.youtube.com/embed/${youtubeId}?iv_load_policy=3&modestbranding=1&playsinline=1&showinfo=0&rel=0&enablejsapi=1`}
+                            src={`https://www.youtube-nocookie.com/embed/${youtubeId}?controls=0&modestbranding=1&rel=0&iv_load_policy=3&showinfo=0&disablekb=1&playsinline=1&enablejsapi=1&origin=${typeof window !== 'undefined' ? encodeURIComponent(window.location.origin) : ''}`}
                             allowFullScreen
                             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
                             referrerPolicy="strict-origin-when-cross-origin"
-                            title={title || 'Video Player'}
+                            title="Video Player"
                             className="w-full h-full pointer-events-none"
                         />
                     </div>
                 ) : vimeoId ? (
                     /* Vimeo Plyr Embed */
-                    <div className="plyr__video-embed w-full h-full">
+                    <div className="plyr__video-embed w-full h-full overflow-hidden">
                         <iframe
                             src={`https://player.vimeo.com/video/${vimeoId}?loop=false&byline=false&portrait=false&title=false&speed=true&transparent=0&gesture=media`}
                             allowFullScreen
                             allow="autoplay"
-                            title={title || 'Video Player'}
+                            title="Video Player"
                             className="w-full h-full pointer-events-none"
                         />
                     </div>
@@ -453,19 +455,20 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
                     </video>
                 )}
 
-                {/* Top Shield Mask: Conceals YouTube top bar, channel link, and title */}
+                {/* Permanent Top Shield: Completely blocks YouTube title, channel avatar, copy link, and share buttons */}
                 {(youtubeId || vimeoId) && (
                     <div 
-                        className={`absolute top-0 left-0 right-0 h-16 z-[12] pointer-events-none bg-gradient-to-b from-black/90 via-black/40 to-transparent flex items-start px-4 pt-3 transition-opacity duration-300 ${
-                            isHovered ? 'opacity-100' : 'opacity-0'
-                        }`}
-                    >
-                        {title && (
-                            <span className="text-xs font-semibold text-white/95 drop-shadow-md truncate max-w-[85%] tracking-wide">
-                                {title}
-                            </span>
-                        )}
-                    </div>
+                        className="absolute top-0 left-0 right-0 h-14 z-[14] pointer-events-none bg-gradient-to-b from-black via-black/85 to-transparent select-none"
+                        aria-hidden="true"
+                    />
+                )}
+
+                {/* Permanent Bottom-Right Shield: Strictly conceals YouTube logo / "Watch on YouTube" watermark */}
+                {(youtubeId || vimeoId) && (
+                    <div 
+                        className="absolute bottom-0 right-0 w-32 h-14 z-[14] pointer-events-none bg-gradient-to-tl from-black via-black/85 to-transparent select-none"
+                        aria-hidden="true"
+                    />
                 )}
 
                 {/* Quality Change Toast Notification */}
@@ -484,7 +487,6 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
                         onClick={handleVideoClick}
                         onDoubleClick={handleDoubleClick}
                         className="absolute inset-x-0 top-0 bottom-16 z-[10] cursor-pointer"
-                        title={title || 'Video Player'}
                     />
                 )}
 
@@ -642,9 +644,14 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
                     touch-action: manipulation;
                     -webkit-tap-highlight-color: transparent;
                 }
-                /* Ensure YouTube/Vimeo iframe pointer events are strictly disabled */
+                /* Ensure YouTube/Vimeo iframe pointer events are strictly disabled and cropped to hide edges */
                 .plyr-protected-wrapper .plyr__video-embed iframe {
                     pointer-events: none !important;
+                    transform: scale(1.08) !important;
+                    transform-origin: center center !important;
+                }
+                .plyr-protected-wrapper .plyr__video-embed {
+                    overflow: hidden !important;
                 }
 
                 .plyr-protected-wrapper .plyr {
