@@ -520,29 +520,24 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
                     />
                 )}
 
-                {/* Dynamic Floating Watermark ("douraite thakbe" anti-screen recording deterrent) */}
+                {/* Dynamic Floating Watermark ("douraite thakbe" anti-screen recording deterrent) - Pure Text, No Background, No Icon */}
                 {isWatermarkActive && watermarkDisplayString && (
                     <div 
                         aria-hidden="true"
-                        className={`absolute pointer-events-none select-none z-[15] will-change-transform ${
-                            watermarkStyle === 'badge'
-                                ? 'bg-black/45 backdrop-blur-[2px] px-3.5 py-1 rounded-full border border-white/20 shadow-xl text-white'
-                                : 'text-white drop-shadow-[0_2px_4px_rgba(0,0,0,0.95)]'
-                        }`}
+                        className="absolute pointer-events-none select-none z-[15] will-change-transform text-white drop-shadow-[0_2px_4px_rgba(0,0,0,0.95)]"
                         style={{
                             left: `${watermarkPos.x}%`,
                             top: `${watermarkPos.y}%`,
                             opacity: (watermarkOpacity ?? 35) / 100,
-                            fontSize: watermarkFontSize === 'xs' ? '10px' : watermarkFontSize === 'medium' ? '14px' : '12px',
+                            fontSize: watermarkFontSize === 'xs' ? '11px' : watermarkFontSize === 'medium' ? '15px' : '13px',
                             color: watermarkColor || '#ffffff',
                             fontWeight: 700,
                             letterSpacing: '0.03em',
                             transition: `left ${speedConfig.transitionSec}s cubic-bezier(0.25, 1, 0.5, 1), top ${speedConfig.transitionSec}s cubic-bezier(0.25, 1, 0.5, 1), opacity 0.4s ease`,
                         }}
                     >
-                        <span className="flex items-center gap-1.5 whitespace-nowrap">
-                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400/80 inline-block animate-pulse" />
-                            <span>{watermarkDisplayString}</span>
+                        <span className="whitespace-nowrap">
+                            {watermarkDisplayString}
                         </span>
                     </div>
                 )}

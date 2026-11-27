@@ -247,7 +247,7 @@ class WebsiteSetting extends Model
             'watermark_speed' => 'normal',
             'watermark_font_size' => 'small',
             'watermark_color' => '#ffffff',
-            'watermark_style' => 'badge',
+            'watermark_style' => 'text',
         ];
     }
 
