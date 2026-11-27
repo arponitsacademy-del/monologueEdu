@@ -246,6 +246,7 @@ export const DashboardLayout: React.FC = () => {
                     permission: 'payments.manual',
                     children: [
                         { title: t.sidebar.manualPayment, path: '/admin/payments/manual', permission: 'payments.manual' },
+                        { title: (t.sidebar as any).bkashIntegration || 'bKash Integration (বিকাশ)', path: '/admin/payments/bkash', permission: 'payments.bkash' },
                         { title: (t.sidebar as any).shurjopayIntegration || 'shurjoPay Integration', path: '/admin/payments/shurjopay', permission: 'payments.shurjopay' },
                     ]
                 },

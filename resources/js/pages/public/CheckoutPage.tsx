@@ -63,8 +63,9 @@ export const CheckoutPage: React.FC = () => {
     const [loading, setLoading] = useState(true);
     const [includeNexPilot, setIncludeNexPilot] = useState(true);
     const isShurjopayAllowed = settings?.shurjopay_settings ? settings.shurjopay_settings.enabled : true;
+    const isBkashAllowed = settings?.bkash_settings ? settings.bkash_settings.enabled : false;
 
-    const [paymentMethod, setPaymentMethod] = useState<'shurjopay' | 'manual_bkash' | 'manual_nagad' | 'manual_rocket'>('shurjopay');
+    const [paymentMethod, setPaymentMethod] = useState<'bkash' | 'shurjopay' | 'manual_bkash' | 'manual_nagad' | 'manual_rocket'>('shurjopay');
     const [transactionRef, setTransactionRef] = useState('');
     const [senderPhone, setSenderPhone] = useState(user?.phone || '');
     const [notes, setNotes] = useState('');
@@ -138,16 +139,28 @@ export const CheckoutPage: React.FC = () => {
 
     // Automatically select gateway based on availability
     useEffect(() => {
-        if (paymentMethod === 'shurjopay' && !isShurjopayAllowed && availableGateways.length > 0) {
-            setPaymentMethod(availableGateways[0].id);
-        } else if (paymentMethod !== 'shurjopay' && !availableGateways.some(gw => gw.id === paymentMethod)) {
+        if (paymentMethod === 'bkash' && !isBkashAllowed) {
             if (isShurjopayAllowed) {
                 setPaymentMethod('shurjopay');
             } else if (availableGateways.length > 0) {
                 setPaymentMethod(availableGateways[0].id);
             }
+        } else if (paymentMethod === 'shurjopay' && !isShurjopayAllowed) {
+            if (isBkashAllowed) {
+                setPaymentMethod('bkash');
+            } else if (availableGateways.length > 0) {
+                setPaymentMethod(availableGateways[0].id);
+            }
+        } else if (paymentMethod !== 'bkash' && paymentMethod !== 'shurjopay' && !availableGateways.some(gw => gw.id === paymentMethod)) {
+            if (isBkashAllowed) {
+                setPaymentMethod('bkash');
+            } else if (isShurjopayAllowed) {
+                setPaymentMethod('shurjopay');
+            } else if (availableGateways.length > 0) {
+                setPaymentMethod(availableGateways[0].id);
+            }
         }
-    }, [isShurjopayAllowed, availableGateways, paymentMethod]);
+    }, [isBkashAllowed, isShurjopayAllowed, availableGateways, paymentMethod]);
 
     useEffect(() => {
         if (!user) {
@@ -329,6 +342,42 @@ export const CheckoutPage: React.FC = () => {
         }
     };
 
+    const handleBkashCheckout = async (e?: React.FormEvent) => {
+        if (e) e.preventDefault();
+        if (!course) return;
+
+        setError(null);
+        setSubmitting(true);
+
+        try {
+            const { data } = await apiClient.post('/orders/bkash/checkout', {
+                course_id: course.id,
+                notes,
+                include_nexpilot: hasActivePilot && includeNexPilot,
+                affiliate_code: appliedReferral?.code || (referralInput.trim() ? referralInput.trim() : undefined),
+                coupon_code: appliedCoupon?.code || (couponInput.trim() ? couponInput.trim() : undefined),
+            });
+
+            if (data.is_free) {
+                navigate(data.redirect_url || `/order-status/${data.order_number}?status=success`, {
+                    replace: true,
+                    state: { order: data.order, message: data.message }
+                });
+                return;
+            }
+
+            if (data.checkout_url) {
+                window.location.href = data.checkout_url;
+            } else {
+                setError('bKash checkout URL could not be generated. Please try again.');
+                setSubmitting(false);
+            }
+        } catch (err: any) {
+            setError(err.response?.data?.message || 'Failed to initialize bKash payment gateway.');
+            setSubmitting(false);
+        }
+    };
+
     const handleShurjopayCheckout = async (e?: React.FormEvent) => {
         if (e) e.preventDefault();
         if (!course) return;
@@ -456,6 +505,45 @@ export const CheckoutPage: React.FC = () => {
                                     Select Payment Method
                                 </h3>
 
+                                {/* bKash Direct Online Payment Option */}
+                                {isBkashAllowed && (
+                                    <div className="space-y-2">
+                                        <button
+                                            type="button"
+                                            onClick={() => setPaymentMethod('bkash')}
+                                            className={`w-full p-4.5 rounded-2xl border-2 text-left transition-all cursor-pointer relative overflow-hidden ${
+                                                paymentMethod === 'bkash'
+                                                    ? 'border-[#E2136E] bg-pink-50/70 text-pink-950 shadow-xs ring-2 ring-pink-500/20'
+                                                    : 'border-slate-200 hover:border-slate-300 bg-white'
+                                            }`}
+                                        >
+                                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                                <div className="flex items-center gap-3">
+                                                    <div className="w-11 h-11 rounded-2xl bg-[#E2136E] text-white flex items-center justify-center shrink-0 shadow-sm shadow-pink-500/20 font-black text-xl">
+                                                        ৳
+                                                    </div>
+                                                    <div>
+                                                        <div className="flex items-center gap-2">
+                                                            <span className="font-extrabold text-base text-slate-900">
+                                                                bKash সরাসরি পেমেন্ট
+                                                            </span>
+                                                            <span className="text-[10px] font-black uppercase tracking-wider bg-pink-100 text-[#E2136E] px-2.5 py-0.5 rounded-full shadow-2xs">
+                                                                অটোমেটিক
+                                                            </span>
+                                                        </div>
+                                                        <span className="text-xs text-slate-500 font-medium block mt-0.5">
+                                                            {settings?.bkash_settings?.description || 'বিকাশ অ্যাকাউন্ট দিয়ে সরাসরি ও তাৎক্ষণিক পেমেন্ট করুন'}
+                                                        </span>
+                                                    </div>
+                                                </div>
+                                                <span className="px-3.5 py-1.5 bg-pink-100 border border-pink-300 rounded-xl text-xs font-black text-[#E2136E] text-center self-start sm:self-center">
+                                                    bKash
+                                                </span>
+                                            </div>
+                                        </button>
+                                    </div>
+                                )}
+
                                 {/* shurjoPay Online Payment Option */}
                                 {isShurjopayAllowed && (
                                     <div className="space-y-2">
@@ -557,8 +645,50 @@ export const CheckoutPage: React.FC = () => {
                                     </div>
                                 )}
 
-                                {/* Conditional Form: shurjoPay VS Manual */}
-                                {paymentMethod === 'shurjopay' ? (
+                                {/* Conditional Form: bKash VS shurjoPay VS Manual */}
+                                {paymentMethod === 'bkash' ? (
+                                    <div className="space-y-4 pt-1">
+                                        <div className="p-3.5 rounded-2xl bg-pink-50/80 border border-pink-200 text-xs text-slate-700 flex items-center gap-2.5">
+                                            <ShieldCheck className="w-4 h-4 text-[#E2136E] shrink-0" />
+                                            <span>
+                                                bKash Tokenized Checkout এর মাধ্যমে সরাসরি বিকাশ থেকে নিরাপদ ও স্বয়ংক্রিয় পেমেন্ট করুন। পেমেন্ট সম্পন্ন হলে কোর্স অ্যাক্সেস স্বয়ংক্রিয়ভাবে উন্মুক্ত হবে।
+                                            </span>
+                                        </div>
+
+                                        <div>
+                                            <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                                                Additional Notes (Optional)
+                                            </label>
+                                            <input
+                                                type="text"
+                                                value={notes}
+                                                onChange={(e) => setNotes(e.target.value)}
+                                                placeholder="Any special note or reference"
+                                                className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-hidden focus:ring-2 focus:ring-[#E2136E] focus:bg-white"
+                                            />
+                                        </div>
+
+                                        <button
+                                            type="button"
+                                            onClick={handleBkashCheckout}
+                                            disabled={submitting}
+                                            className="w-full py-4 bg-[#E2136E] hover:bg-[#c20f5e] text-white font-black text-base rounded-2xl shadow-lg shadow-pink-600/30 flex items-center justify-center gap-2 transition-all disabled:opacity-50 mt-4 cursor-pointer"
+                                        >
+                                            {submitting ? (
+                                                <>
+                                                    <Loader2 className="w-5 h-5 animate-spin" />
+                                                    <span>বিকাশ গেটওয়েতে সংযোগ হচ্ছে...</span>
+                                                </>
+                                            ) : (
+                                                <>
+                                                    <ShieldCheck className="w-5 h-5" />
+                                                    <span>Pay {formatBDT(totalPayable)} with bKash</span>
+                                                    <ArrowRight className="w-5 h-5 ml-1" />
+                                                </>
+                                            )}
+                                        </button>
+                                    </div>
+                                ) : paymentMethod === 'shurjopay' ? (
                                     <div className="space-y-4 pt-1">
                                         <div className="p-3.5 rounded-2xl bg-sky-50/80 border border-sky-100 text-xs text-slate-700 flex items-center gap-2.5">
                                             <ShieldCheck className="w-4 h-4 text-sky-600 shrink-0" />

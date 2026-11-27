@@ -23,6 +23,7 @@ class WebsiteSetting extends Model
         'footer_settings',
         'manual_payment_settings',
         'shurjopay_settings',
+        'bkash_settings',
         'openai_settings',
         'plyr_settings',
     ];
@@ -32,6 +33,7 @@ class WebsiteSetting extends Model
         'footer_settings' => 'array',
         'manual_payment_settings' => 'array',
         'shurjopay_settings' => 'array',
+        'bkash_settings' => 'array',
         'openai_settings' => 'array',
         'plyr_settings' => 'array',
     ];
@@ -237,6 +239,25 @@ class WebsiteSetting extends Model
         ];
     }
 
+    public static function defaultBkashSettings(): array
+    {
+        return [
+            'enabled' => false,
+            'environment' => 'sandbox',
+            'live_app_key' => '',
+            'live_app_secret' => '',
+            'live_username' => '',
+            'live_password' => '',
+            'sandbox_app_key' => '4f6o0cjiki2rfm34kfdqmuvvbv',
+            'sandbox_app_secret' => '2is7hdktrekvrflqvrfu76e9gnmqgnico48b35gah6d0pdap',
+            'sandbox_username' => 'sandboxTokenizedUser02',
+            'sandbox_password' => 'sandboxTokenizedUser02@12345',
+            'merchant_number' => '',
+            'display_name' => 'Pay with bKash (বিকাশ)',
+            'description' => 'bKash Tokenized Checkout (বিকাশ দিয়ে সাথে সাথে পেমেন্ট করুন)',
+        ];
+    }
+
     public static function defaultPlyrSettings(): array
     {
         return [
@@ -258,6 +279,13 @@ class WebsiteSetting extends Model
                 try {
                     Schema::table('website_settings', function (Blueprint $table) {
                         $table->json('shurjopay_settings')->nullable()->after('manual_payment_settings');
+                    });
+                } catch (\Throwable $e) {}
+            }
+            if (!Schema::hasColumn('website_settings', 'bkash_settings')) {
+                try {
+                    Schema::table('website_settings', function (Blueprint $table) {
+                        $table->json('bkash_settings')->nullable()->after('shurjopay_settings');
                     });
                 } catch (\Throwable $e) {}
             }
@@ -331,6 +359,9 @@ class WebsiteSetting extends Model
         }
         if (empty($setting->shurjopay_settings)) {
             $setting->shurjopay_settings = static::defaultShurjopaySettings();
+        }
+        if (empty($setting->bkash_settings)) {
+            $setting->bkash_settings = static::defaultBkashSettings();
         }
         if (empty($setting->plyr_settings)) {
             $setting->plyr_settings = static::defaultPlyrSettings();

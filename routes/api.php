@@ -37,6 +37,7 @@ use App\Http\Controllers\Api\AnnouncementController;
 use App\Http\Controllers\Api\RoutineController;
 use App\Http\Controllers\Api\LiveClassController;
 use App\Http\Controllers\Api\ShurjopayController;
+use App\Http\Controllers\Api\BkashController;
 use App\Http\Controllers\Api\AdminRoleController;
 use App\Http\Controllers\Api\AdminManualEnrollmentController;
 use App\Models\Course;
@@ -71,6 +72,9 @@ Route::get('instructors/{id}', [TeacherPublicController::class, 'getTeacherProfi
 // shurjoPay Public Redirect Callback & Cancel
 Route::match(['get', 'post'], 'payment/shurjopay/callback', [ShurjopayController::class, 'callback']);
 Route::match(['get', 'post'], 'payment/shurjopay/cancel', [ShurjopayController::class, 'cancel']);
+
+// bKash Public Redirect Callback
+Route::match(['get', 'post'], 'payment/bkash/callback', [BkashController::class, 'callback']);
 
 // Public/Token-aware Attachment Download & Redirect
 Route::get('exams/csv-template', [ExamBuilderController::class, 'downloadCsvTemplate']);
@@ -111,6 +115,8 @@ Route::middleware('auth:sanctum')->group(function () {
     // Orders & Checkout
     Route::post('orders/checkout', [OrderController::class, 'checkout']);
     Route::post('orders/shurjopay/checkout', [ShurjopayController::class, 'initiate']);
+    Route::post('orders/bkash/checkout', [BkashController::class, 'initiate']);
+    Route::post('payment/bkash/initiate', [BkashController::class, 'initiate']);
     Route::get('orders/my-orders', [OrderController::class, 'myOrders']);
     Route::post('coupons/validate', [CouponValidationController::class, 'validateCoupon']);
 
@@ -386,6 +392,13 @@ Route::middleware('auth:sanctum')->group(function () {
             Route::get('/', [ShurjopayController::class, 'getSettings']);
             Route::put('/', [ShurjopayController::class, 'updateSettings']);
             Route::post('test-connection', [ShurjopayController::class, 'testConnection']);
+        });
+
+        // bKash Integration Settings
+        Route::prefix('payments/bkash')->group(function () {
+            Route::get('/', [BkashController::class, 'getSettings']);
+            Route::put('/', [BkashController::class, 'updateSettings']);
+            Route::post('test-connection', [BkashController::class, 'testConnection']);
         });
 
         // Media Library

@@ -322,6 +322,22 @@ export interface ShurjopaySettings {
     description?: string;
 }
 
+export interface BkashSettings {
+    enabled: boolean;
+    environment: 'sandbox' | 'live';
+    live_app_key: string;
+    live_app_secret?: string;
+    live_username: string;
+    live_password?: string;
+    sandbox_app_key: string;
+    sandbox_app_secret?: string;
+    sandbox_username: string;
+    sandbox_password?: string;
+    merchant_number?: string;
+    display_name?: string;
+    description?: string;
+}
+
 export interface PlyrSettings {
     watermark_enabled: boolean;
     watermark_fields: ('name' | 'email' | 'phone' | 'reg_no')[];
@@ -352,6 +368,7 @@ export interface WebsiteSetting {
     footer_settings?: FooterSettings;
     manual_payment_settings?: ManualPaymentSettings;
     shurjopay_settings?: ShurjopaySettings;
+    bkash_settings?: BkashSettings;
     plyr_settings?: PlyrSettings;
 }
 

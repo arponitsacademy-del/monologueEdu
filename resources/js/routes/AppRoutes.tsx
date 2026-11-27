@@ -43,6 +43,7 @@ import { AdminHeaderBuilderPage } from '../pages/admin/AdminHeaderBuilderPage';
 import { AdminFooterBuilderPage } from '../pages/admin/AdminFooterBuilderPage';
 import { AdminAppearanceGeneralPage } from '../pages/admin/AdminAppearanceGeneralPage';
 import { AdminManualPaymentPage } from '../pages/admin/AdminManualPaymentPage';
+import { AdminBkashPage } from '../pages/admin/AdminBkashPage';
 import { AdminShurjopayPage } from '../pages/admin/AdminShurjopayPage';
 import { AdminNexPilotsPage } from '../pages/admin/AdminNexPilotsPage';
 import { AdminNexPilotEditPage } from '../pages/admin/AdminNexPilotEditPage';
@@ -159,6 +160,7 @@ export const AppRoutes: React.FC = () => {
                 <Route path="announcements/notify" element={<NotifyStudentPage role="admin" />} />
                 <Route path="payments" element={<Navigate to="/admin/payments/manual" replace />} />
                 <Route path="payments/manual" element={<AdminManualPaymentPage />} />
+                <Route path="payments/bkash" element={<AdminBkashPage />} />
                 <Route path="payments/shurjopay" element={<AdminShurjopayPage />} />
                 {/* Affiliate Management */}
                 <Route path="affiliate" element={<Navigate to="/admin/affiliate/settings" replace />} />
