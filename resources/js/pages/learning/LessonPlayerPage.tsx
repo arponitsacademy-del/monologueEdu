@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { useParams, useNavigate, Link } from 'react-router-dom';
+import { useParams, useNavigate, useSearchParams, Link } from 'react-router-dom';
 import { apiClient } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import { Lesson, CourseSection, LessonAttachment, LessonComment } from '../../types';
@@ -19,16 +19,20 @@ import {
     Sparkles, 
     ArrowLeft,
     Check,
-    ExternalLink
+    ExternalLink,
+    Eye
 } from 'lucide-react';
 import { useLanguage } from '../../context/LanguageContext';
 import { PlyrVideoPlayer } from '../../components/shared/PlyrVideoPlayer';
 
 export const LessonPlayerPage: React.FC = () => {
     const { courseId, lessonId } = useParams<{ courseId: string; lessonId: string }>();
+    const [searchParams] = useSearchParams();
     const navigate = useNavigate();
     const { user } = useAuth();
     const { t, language } = useLanguage();
+
+    const isAdminPreview = searchParams.get('preview') === 'admin' || user?.role === 'admin' || user?.role === 'teacher';
 
     const [lesson, setLesson] = useState<Lesson | null>(null);
     const [sections, setSections] = useState<CourseSection[]>([]);
@@ -173,16 +177,27 @@ export const LessonPlayerPage: React.FC = () => {
             <header className="h-16 bg-slate-900 border-b border-slate-800 px-4 sm:px-6 flex items-center justify-between shrink-0 z-20">
                 <div className="flex items-center gap-3 truncate mr-4">
                     <Link
-                        to="/student/my-courses"
-                        className="p-2 text-slate-400 hover:text-white rounded-xl hover:bg-slate-800 transition-colors"
-                        title="Back to Course List"
+                        to={isAdminPreview ? `/admin/courses/${courseId}/builder` : '/student/my-courses'}
+                        className="p-2 text-slate-400 hover:text-white rounded-xl hover:bg-slate-800 transition-colors flex items-center gap-1.5"
+                        title={isAdminPreview ? 'Return to Course Builder' : 'Back to Course List'}
                     >
                         <ArrowLeft className="w-5 h-5" />
+                        {isAdminPreview && (
+                            <span className="hidden md:inline text-xs font-bold text-slate-300">বিল্ডারে ফিরুন</span>
+                        )}
                     </Link>
                     <div className="truncate">
-                        <span className="text-[10px] font-bold text-sky-400 uppercase tracking-wider block">
-                            {lesson.section?.title || 'Classroom'}
-                        </span>
+                        <div className="flex items-center gap-2">
+                            <span className="text-[10px] font-bold text-sky-400 uppercase tracking-wider block">
+                                {lesson.section?.title || 'Classroom'}
+                            </span>
+                            {isAdminPreview && (
+                                <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 text-[9px] font-black uppercase tracking-wider flex items-center gap-1">
+                                    <Eye className="w-2.5 h-2.5" />
+                                    <span>স্টুডেন্ট প্রিভিউ মোড</span>
+                                </span>
+                            )}
+                        </div>
                         <h2 className="text-sm sm:text-base font-bold text-white truncate">
                             {lesson.title}
                         </h2>
@@ -190,6 +205,17 @@ export const LessonPlayerPage: React.FC = () => {
                 </div>
 
                 <div className="flex items-center gap-3 shrink-0">
+                    {isAdminPreview && (
+                        <Link
+                            to={`/admin/courses/${courseId}/builder`}
+                            className="hidden sm:flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200 border border-slate-700 transition-colors"
+                            title="বিল্ডার এডিট করুন"
+                        >
+                            <span>বিল্ডারে ফিরুন</span>
+                            <ExternalLink className="w-3.5 h-3.5 text-slate-400" />
+                        </Link>
+                    )}
+
                     {/* Mark as Complete Button */}
                     <button
                         onClick={handleToggleComplete}

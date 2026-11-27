@@ -126,7 +126,7 @@ class EnrollmentController extends Controller
 
         // Authorization check
         $canAccess = false;
-        if ($user->isAdmin()) {
+        if ($user->isAdmin() || (method_exists($user, 'canAccessAdminDashboard') && $user->canAccessAdminDashboard())) {
             $canAccess = true;
         } elseif ($user->isTeacher() && $course->isAssignedTeacher($user->id)) {
             $canAccess = true;

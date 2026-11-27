@@ -638,6 +638,16 @@ export const AdminCourseBuilderPage: React.FC = () => {
         } catch {}
     };
 
+    /* Student Preview Action */
+    const handlePreviewCourseAsStudent = () => {
+        const allLessons = sections.flatMap(s => s.lessons || []);
+        if (allLessons.length === 0) {
+            alert('প্রিভিউ দেখার জন্য কোর্সে অন্তত একটি ক্লাস (Lesson) তৈরি করুন।');
+            return;
+        }
+        window.open(`/learning/${course?.id || id}/lessons/${allLessons[0].id}?preview=admin`, '_blank');
+    };
+
     /* Lesson Actions */
     const openAddLesson = (sectionId: number) => {
         setTargetSectionId(sectionId);
@@ -829,6 +839,18 @@ export const AdminCourseBuilderPage: React.FC = () => {
                 </div>
 
                 <div className="flex items-center gap-3">
+                    {/* Student Preview Button */}
+                    <button
+                        type="button"
+                        onClick={handlePreviewCourseAsStudent}
+                        className="px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white dark:bg-slate-800 dark:hover:bg-slate-700 font-bold text-xs rounded-xl shadow-xs border border-slate-700/60 flex items-center gap-2 transition-all cursor-pointer"
+                        title="ছাত্রদের মতো কোর্স ও ক্লাস প্রিভিউ দেখুন"
+                    >
+                        <Eye className="w-4 h-4 text-emerald-400" />
+                        <span className="hidden sm:inline">স্টুডেন্ট প্রিভিউ</span>
+                        <span className="sm:hidden">প্রিভিউ</span>
+                    </button>
+
                     {activeTab === 'lessons' && (
                         <button
                             onClick={openAddSection}
@@ -1123,6 +1145,17 @@ export const AdminCourseBuilderPage: React.FC = () => {
 
                                             {/* Lesson Actions */}
                                             <div className="flex items-center gap-1.5">
+                                                {/* Student Preview for this Lesson */}
+                                                <a
+                                                    href={`/learning/${course.id}/lessons/${lesson.id}?preview=admin`}
+                                                    target="_blank"
+                                                    rel="noopener noreferrer"
+                                                    className="p-1.5 text-slate-500 hover:text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 rounded-lg transition-colors inline-flex items-center gap-1 group cursor-pointer"
+                                                    title="ছাত্রদের মতো এই ক্লাসটি প্রিভিউ দেখুন (Student Preview)"
+                                                >
+                                                    <Eye className="w-4 h-4 text-slate-400 group-hover:text-emerald-600 transition-colors" />
+                                                </a>
+
                                                 {/* Reorder Lesson Up / Down */}
                                                 <button
                                                     onClick={() => moveLesson(section, lIndex, 'up')}
@@ -3008,12 +3041,26 @@ export const AdminCourseBuilderPage: React.FC = () => {
                         </div>
                     )}
 
-                    <button
-                        type="submit"
-                        className="w-full py-3 bg-sky-600 hover:bg-sky-700 text-white font-bold text-sm rounded-xl shadow-md"
-                    >
-                        Save Lesson
-                    </button>
+                    <div className="flex items-center gap-3 pt-2">
+                        {editingLesson && (
+                            <a
+                                href={`/learning/${course.id}/lessons/${editingLesson.id}?preview=admin`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="px-4 py-3 bg-slate-100 hover:bg-emerald-50 text-slate-700 hover:text-emerald-700 font-bold text-sm rounded-xl border border-slate-200 flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                                title="ছাত্রদের মতো এই ক্লাসটি প্রিভিউ দেখুন"
+                            >
+                                <Eye className="w-4 h-4 text-emerald-600" />
+                                <span>ক্লাস প্রিভিউ</span>
+                            </a>
+                        )}
+                        <button
+                            type="submit"
+                            className="flex-1 py-3 bg-sky-600 hover:bg-sky-700 text-white font-bold text-sm rounded-xl shadow-md cursor-pointer transition-colors"
+                        >
+                            Save Lesson
+                        </button>
+                    </div>
                 </form>
             </Modal>
 
