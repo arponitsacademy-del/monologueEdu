@@ -322,6 +322,17 @@ export interface ShurjopaySettings {
     description?: string;
 }
 
+export interface PlyrSettings {
+    watermark_enabled: boolean;
+    watermark_fields: ('name' | 'email' | 'phone' | 'reg_no')[];
+    watermark_format?: string;
+    watermark_opacity: number;
+    watermark_speed: 'slow' | 'normal' | 'fast';
+    watermark_font_size: 'xs' | 'small' | 'medium';
+    watermark_color?: string;
+    watermark_style?: 'badge' | 'text';
+}
+
 export interface WebsiteSetting {
     id?: number;
     site_name: string;
@@ -341,6 +352,7 @@ export interface WebsiteSetting {
     footer_settings?: FooterSettings;
     manual_payment_settings?: ManualPaymentSettings;
     shurjopay_settings?: ShurjopaySettings;
+    plyr_settings?: PlyrSettings;
 }
 
 export interface SmsSetting {

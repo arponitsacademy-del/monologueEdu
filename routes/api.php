@@ -372,11 +372,12 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::delete('coupons/{id}/force-delete', [AdminCouponController::class, 'forceDelete']);
         Route::post('coupons/{id}/toggle-status', [AdminCouponController::class, 'toggleStatus']);
 
-        // Website Settings & Appearance (Header / Footer Builder / Manual Payment)
+        // Website Settings & Appearance (Header / Footer Builder / Manual Payment / Plyr Player)
         Route::put('website-settings', [WebsiteSettingsController::class, 'updateSettings']);
         Route::put('website-settings/header', [WebsiteSettingsController::class, 'updateHeaderSettings']);
         Route::put('website-settings/footer', [WebsiteSettingsController::class, 'updateFooterSettings']);
         Route::put('website-settings/manual-payment', [WebsiteSettingsController::class, 'updateManualPaymentSettings']);
+        Route::put('website-settings/plyr', [WebsiteSettingsController::class, 'updatePlyrSettings']);
 
         // shurjoPay Integration Settings
         Route::prefix('payments/shurjopay')->group(function () {

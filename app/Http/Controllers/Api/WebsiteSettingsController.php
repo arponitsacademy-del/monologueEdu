@@ -32,6 +32,7 @@ class WebsiteSettingsController extends Controller
             'header_settings' => ['nullable', 'array'],
             'footer_settings' => ['nullable', 'array'],
             'manual_payment_settings' => ['nullable', 'array'],
+            'plyr_settings' => ['nullable', 'array'],
         ]);
 
         $settings = WebsiteSetting::current();
@@ -139,6 +140,34 @@ class WebsiteSettingsController extends Controller
             'message' => 'ম্যানুয়াল পেমেন্ট সেটিংস সফলভাবে সংরক্ষণ করা হয়েছে।',
             'settings' => $settings,
             'manual_payment_settings' => $settings->manual_payment_settings,
+        ]);
+    }
+
+    public function updatePlyrSettings(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'plyr_settings' => ['required', 'array'],
+            'plyr_settings.watermark_enabled' => ['required', 'boolean'],
+            'plyr_settings.watermark_fields' => ['nullable', 'array'],
+            'plyr_settings.watermark_format' => ['nullable', 'string', 'max:50'],
+            'plyr_settings.watermark_opacity' => ['nullable', 'numeric', 'min:5', 'max:100'],
+            'plyr_settings.watermark_speed' => ['nullable', 'string', 'in:slow,normal,fast'],
+            'plyr_settings.watermark_font_size' => ['nullable', 'string', 'in:xs,small,medium'],
+            'plyr_settings.watermark_color' => ['nullable', 'string', 'max:20'],
+            'plyr_settings.watermark_style' => ['nullable', 'string', 'in:badge,text'],
+        ]);
+
+        $settings = WebsiteSetting::current();
+        $settings->update([
+            'plyr_settings' => $validated['plyr_settings'],
+        ]);
+
+        AuditLog::log('plyr_settings_updated', 'WebsiteSetting', $settings->id, null, $validated);
+
+        return response()->json([
+            'message' => 'ভিডিও প্লেয়ার ও ওয়াটারমার্ক সেটিংস সফলভাবে সংরক্ষণ করা হয়েছে।',
+            'settings' => $settings,
+            'plyr_settings' => $settings->plyr_settings,
         ]);
     }
 }

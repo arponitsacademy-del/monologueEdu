@@ -3,6 +3,9 @@ import { createPortal } from 'react-dom';
 import Plyr from 'plyr';
 import 'plyr/dist/plyr.css';
 import { AlertCircle, Check, Sparkles } from 'lucide-react';
+import { useSettings } from '../../context/SettingsContext';
+import { useAuth } from '../../context/AuthContext';
+import { PlyrSettings } from '../../types';
 
 interface PlyrVideoPlayerProps {
     url?: string | null;
@@ -11,6 +14,22 @@ interface PlyrVideoPlayerProps {
     poster?: string;
     className?: string;
     onEnded?: () => void;
+    // Optional watermark override for live admin preview or testing
+    previewWatermark?: {
+        enabled: boolean;
+        fields?: ('name' | 'email' | 'phone' | 'reg_no')[];
+        opacity?: number;
+        speed?: 'slow' | 'normal' | 'fast';
+        fontSize?: 'xs' | 'small' | 'medium';
+        color?: string;
+        style?: 'badge' | 'text';
+        sampleUser?: {
+            name?: string;
+            email?: string;
+            phone?: string;
+            registration_number?: string;
+        };
+    };
 }
 
 /**
@@ -87,8 +106,68 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
     autoplay = false,
     poster,
     className = '',
-    onEnded
+    onEnded,
+    previewWatermark,
 }) => {
+    const { settings } = useSettings();
+    const { user } = useAuth();
+
+    // Watermark configuration from Website Settings (or previewWatermark prop)
+    const plyrSettings = settings?.plyr_settings;
+    const isWatermarkActive = previewWatermark ? previewWatermark.enabled : (plyrSettings?.watermark_enabled ?? false);
+    const watermarkFields = previewWatermark?.fields ?? plyrSettings?.watermark_fields ?? ['name', 'phone'];
+    const watermarkOpacity = previewWatermark?.opacity ?? plyrSettings?.watermark_opacity ?? 35;
+    const watermarkSpeed = previewWatermark?.speed ?? plyrSettings?.watermark_speed ?? 'normal';
+    const watermarkFontSize = previewWatermark?.fontSize ?? plyrSettings?.watermark_font_size ?? 'small';
+    const watermarkColor = previewWatermark?.color ?? plyrSettings?.watermark_color ?? '#ffffff';
+    const watermarkStyle = previewWatermark?.style ?? plyrSettings?.watermark_style ?? 'badge';
+
+    const targetUser = previewWatermark?.sampleUser || user;
+
+    // Dynamically build watermark display text based on selected fields
+    const dynamicParts: string[] = [];
+    if (watermarkFields.includes('name')) {
+        dynamicParts.push(targetUser?.name || 'Monologue Student');
+    }
+    if (watermarkFields.includes('email')) {
+        dynamicParts.push(targetUser?.email || 'student@monologueedu.com');
+    }
+    if (watermarkFields.includes('phone')) {
+        dynamicParts.push(targetUser?.phone || '01700000000');
+    }
+    if (watermarkFields.includes('reg_no')) {
+        const reg = targetUser?.registration_number || (targetUser?.id ? `ID: ${targetUser.id}` : 'REG-2026');
+        dynamicParts.push(reg);
+    }
+
+    const watermarkDisplayString = dynamicParts.length > 0 
+        ? dynamicParts.join(' • ') 
+        : (targetUser?.name || 'Monologue Edu');
+
+    // Floating watermark coordinates (percentage coordinates)
+    const [watermarkPos, setWatermarkPos] = useState({ x: 18, y: 22 });
+
+    const speedConfig = {
+        slow: { interval: 11000, transitionSec: 7 },
+        normal: { interval: 7000, transitionSec: 4.5 },
+        fast: { interval: 4000, transitionSec: 2.2 },
+    }[watermarkSpeed] || { interval: 7000, transitionSec: 4.5 };
+
+    useEffect(() => {
+        if (!isWatermarkActive) return;
+
+        const moveWatermark = () => {
+            // Keep watermark comfortably within player boundaries (away from edges & bottom controls)
+            const nextX = Math.floor(Math.random() * 58) + 8;
+            const nextY = Math.floor(Math.random() * 60) + 10;
+            setWatermarkPos({ x: nextX, y: nextY });
+        };
+
+        moveWatermark();
+        const intervalId = setInterval(moveWatermark, speedConfig.interval);
+        return () => clearInterval(intervalId);
+    }, [isWatermarkActive, watermarkSpeed, speedConfig.interval]);
+
     const containerRef = useRef<HTMLDivElement>(null);
     const playerInstanceRef = useRef<Plyr | null>(null);
     const qualityMenuRef = useRef<HTMLDivElement>(null);
@@ -407,6 +486,33 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
                         className="absolute inset-x-0 top-0 bottom-16 z-[10] cursor-pointer"
                         title={title || 'Video Player'}
                     />
+                )}
+
+                {/* Dynamic Floating Watermark ("douraite thakbe" anti-screen recording deterrent) */}
+                {isWatermarkActive && watermarkDisplayString && (
+                    <div 
+                        aria-hidden="true"
+                        className={`absolute pointer-events-none select-none z-[15] will-change-transform ${
+                            watermarkStyle === 'badge'
+                                ? 'bg-black/45 backdrop-blur-[2px] px-3.5 py-1 rounded-full border border-white/20 shadow-xl text-white'
+                                : 'text-white drop-shadow-[0_2px_4px_rgba(0,0,0,0.95)]'
+                        }`}
+                        style={{
+                            left: `${watermarkPos.x}%`,
+                            top: `${watermarkPos.y}%`,
+                            opacity: (watermarkOpacity ?? 35) / 100,
+                            fontSize: watermarkFontSize === 'xs' ? '10px' : watermarkFontSize === 'medium' ? '14px' : '12px',
+                            color: watermarkColor || '#ffffff',
+                            fontWeight: 700,
+                            letterSpacing: '0.03em',
+                            transition: `left ${speedConfig.transitionSec}s cubic-bezier(0.25, 1, 0.5, 1), top ${speedConfig.transitionSec}s cubic-bezier(0.25, 1, 0.5, 1), opacity 0.4s ease`,
+                        }}
+                    >
+                        <span className="flex items-center gap-1.5 whitespace-nowrap">
+                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400/80 inline-block animate-pulse" />
+                            <span>{watermarkDisplayString}</span>
+                        </span>
+                    </div>
                 )}
 
                 {hasError && (

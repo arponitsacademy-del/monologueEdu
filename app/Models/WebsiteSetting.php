@@ -24,6 +24,7 @@ class WebsiteSetting extends Model
         'manual_payment_settings',
         'shurjopay_settings',
         'openai_settings',
+        'plyr_settings',
     ];
 
     protected $casts = [
@@ -32,6 +33,7 @@ class WebsiteSetting extends Model
         'manual_payment_settings' => 'array',
         'shurjopay_settings' => 'array',
         'openai_settings' => 'array',
+        'plyr_settings' => 'array',
     ];
 
     public function getLogoUrlAttribute($value): ?string
@@ -235,15 +237,36 @@ class WebsiteSetting extends Model
         ];
     }
 
+    public static function defaultPlyrSettings(): array
+    {
+        return [
+            'watermark_enabled' => false,
+            'watermark_fields' => ['name', 'phone'],
+            'watermark_format' => 'name_phone',
+            'watermark_opacity' => 35,
+            'watermark_speed' => 'normal',
+            'watermark_font_size' => 'small',
+            'watermark_color' => '#ffffff',
+            'watermark_style' => 'badge',
+        ];
+    }
+
     public static function current(): self
     {
-        if (Schema::hasTable('website_settings') && !Schema::hasColumn('website_settings', 'shurjopay_settings')) {
-            try {
-                Schema::table('website_settings', function (Blueprint $table) {
-                    $table->json('shurjopay_settings')->nullable()->after('manual_payment_settings');
-                });
-            } catch (\Throwable $e) {
-                // Table/column might already exist
+        if (Schema::hasTable('website_settings')) {
+            if (!Schema::hasColumn('website_settings', 'shurjopay_settings')) {
+                try {
+                    Schema::table('website_settings', function (Blueprint $table) {
+                        $table->json('shurjopay_settings')->nullable()->after('manual_payment_settings');
+                    });
+                } catch (\Throwable $e) {}
+            }
+            if (!Schema::hasColumn('website_settings', 'plyr_settings')) {
+                try {
+                    Schema::table('website_settings', function (Blueprint $table) {
+                        $table->json('plyr_settings')->nullable()->after('openai_settings');
+                    });
+                } catch (\Throwable $e) {}
             }
         }
 
@@ -265,6 +288,7 @@ class WebsiteSetting extends Model
                 'manual_payment_settings' => static::defaultManualPaymentSettings(),
                 'shurjopay_settings' => static::defaultShurjopaySettings(),
                 'openai_settings' => static::defaultOpenaiSettings(),
+                'plyr_settings' => static::defaultPlyrSettings(),
             ]);
         }
 
@@ -307,6 +331,9 @@ class WebsiteSetting extends Model
         }
         if (empty($setting->shurjopay_settings)) {
             $setting->shurjopay_settings = static::defaultShurjopaySettings();
+        }
+        if (empty($setting->plyr_settings)) {
+            $setting->plyr_settings = static::defaultPlyrSettings();
         }
 
         return $setting;
