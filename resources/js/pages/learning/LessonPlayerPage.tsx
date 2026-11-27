@@ -3,20 +3,20 @@ import { useParams, useNavigate, useSearchParams, Link } from 'react-router-dom'
 import { apiClient } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import { Lesson, CourseSection, LessonAttachment, LessonComment } from '../../types';
-import { 
-    PlayCircle, 
-    CheckCircle2, 
-    Circle, 
-    Download, 
-    ChevronLeft, 
-    ChevronRight, 
-    Menu, 
-    X, 
-    BookOpen, 
-    Paperclip, 
-    MessageSquare, 
-    Send, 
-    Sparkles, 
+import {
+    PlayCircle,
+    CheckCircle2,
+    Circle,
+    Download,
+    ChevronLeft,
+    ChevronRight,
+    Menu,
+    X,
+    BookOpen,
+    Paperclip,
+    MessageSquare,
+    Send,
+    Sparkles,
     ArrowLeft,
     Check,
     ExternalLink,
@@ -73,7 +73,7 @@ export const LessonPlayerPage: React.FC = () => {
         try {
             const { data } = await apiClient.get(`/learning/lessons/${lessonId}/comments`);
             setComments(data || []);
-        } catch {}
+        } catch { }
     };
 
     const handleToggleComplete = async () => {
@@ -87,7 +87,7 @@ export const LessonPlayerPage: React.FC = () => {
             } else {
                 setCompletedLessonIds(prev => prev.filter(id => id !== lesson.id));
             }
-        } catch {}
+        } catch { }
         finally {
             setTogglingProgress(false);
         }
@@ -131,7 +131,7 @@ export const LessonPlayerPage: React.FC = () => {
             }));
             setReplyText(prev => ({ ...prev, [commentId]: '' }));
             setActiveReplyId(null);
-        } catch {}
+        } catch { }
     };
 
     // Calculate Previous & Next lesson navigation
@@ -220,11 +220,10 @@ export const LessonPlayerPage: React.FC = () => {
                     <button
                         onClick={handleToggleComplete}
                         disabled={togglingProgress}
-                        className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all ${
-                            isCompleted
+                        className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all ${isCompleted
                                 ? 'bg-emerald-600/20 text-emerald-400 border border-emerald-500/30 hover:bg-emerald-600/30'
                                 : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-                        }`}
+                            }`}
                     >
                         {isCompleted ? <Check className="w-4 h-4 text-emerald-400" /> : <Circle className="w-4 h-4" />}
                         <span className="hidden sm:inline">
@@ -498,7 +497,7 @@ export const LessonPlayerPage: React.FC = () => {
 
                 {/* Mobile Backdrop Overlay: Closes drawer when clicked outside */}
                 {sidebarOpen && (
-                    <div 
+                    <div
                         onClick={() => setSidebarOpen(false)}
                         className="fixed inset-0 bg-black/60 backdrop-blur-xs z-40 lg:hidden transition-opacity"
                         aria-hidden="true"
@@ -546,11 +545,10 @@ export const LessonPlayerPage: React.FC = () => {
                                                 key={l.id}
                                                 to={`/learning/${courseId}/lessons/${l.id}`}
                                                 onClick={() => setSidebarOpen(false)}
-                                                className={`w-full px-3 py-2.5 rounded-xl flex items-center justify-between text-xs transition-colors ${
-                                                    isCurrent
+                                                className={`w-full px-3 py-2.5 rounded-xl flex items-center justify-between text-xs transition-colors ${isCurrent
                                                         ? 'bg-sky-600 text-white font-bold shadow-xs'
                                                         : 'text-slate-300 hover:bg-slate-800/70'
-                                                }`}
+                                                    }`}
                                             >
                                                 <div className="flex items-center gap-2.5 truncate mr-2">
                                                     {isDone ? (

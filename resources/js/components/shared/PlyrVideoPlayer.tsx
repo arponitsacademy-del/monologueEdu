@@ -180,8 +180,8 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
             const player = new Plyr(mediaElement as HTMLElement, {
                 controls: [
                     'play-large',
-                    'play',
                     'rewind',
+                    'play',
                     'fast-forward',
                     'progress',
                     'current-time',
@@ -497,18 +497,18 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
 
             {/* Optimized Plyr Theme & Bottom Control Anchoring */}
             <style>{`
-                /* Control Cluster: Rewind 10, Play/Pause, Forward 10 */
+                /* Control Cluster firmly on the far left: Rewind 10s (left), Play/Pause (center), Forward 10s (right) */
                 .plyr-protected-wrapper .plyr__control[data-plyr="rewind"] {
-                    order: 1 !important;
+                    order: -3 !important;
                     margin-right: 2px !important;
                 }
                 .plyr-protected-wrapper .plyr__control[data-plyr="play"] {
-                    order: 2 !important;
+                    order: -2 !important;
                     margin-right: 2px !important;
                 }
                 .plyr-protected-wrapper .plyr__control[data-plyr="fast-forward"] {
-                    order: 3 !important;
-                    margin-right: 6px !important;
+                    order: -1 !important;
+                    margin-right: 8px !important;
                 }
 
                 .plyr-protected-wrapper .plyr__control[data-plyr="rewind"] svg,
