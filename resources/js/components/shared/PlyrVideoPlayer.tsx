@@ -174,6 +174,7 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
 
     const [hasError, setHasError] = useState<string | null>(null);
     const [isHovered, setIsHovered] = useState(false);
+    const [isPlaying, setIsPlaying] = useState(false);
     const [controlsEl, setControlsEl] = useState<Element | null>(null);
     const [qualityOpen, setQualityOpen] = useState(false);
     const [qualityToast, setQualityToast] = useState<string | null>(null);
@@ -282,13 +283,17 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
                 clickToPlay: true,
                 hideControls: true,
                 resetOnEnd: false,
+                captions: { active: false, language: 'auto', update: false },
                 youtube: {
-                    noCookie: false,
+                    noCookie: true,
                     rel: 0,
                     showinfo: 0,
                     iv_load_policy: 3,
                     modestbranding: 1,
                     playsinline: 1,
+                    controls: 0,
+                    disablekb: 1,
+                    cc_load_policy: 0,
                 },
             });
 
@@ -307,10 +312,32 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
                 // Apply saved quality without triggering player reload
                 const savedQuality = localStorage.getItem(QUALITY_STORAGE_KEY) || '720p';
                 applyQuality(savedQuality, player);
+
+                // Ensure closed captions / subtitles are permanently disabled
+                try {
+                    if (player.captions) {
+                        player.captions.active = false;
+                    }
+                } catch (_) {}
             });
 
             player.on('controlsshown', () => {
                 applyCustomSeekIcons(containerRef.current);
+            });
+
+            player.on('playing', () => {
+                setIsPlaying(true);
+            });
+
+            player.on('pause', () => {
+                setIsPlaying(false);
+            });
+
+            player.on('ended', () => {
+                setIsPlaying(false);
+                if (onEnded) {
+                    onEnded();
+                }
             });
 
             player.on('error', (event: any) => {
@@ -321,10 +348,6 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
                     setHasError('This video has been removed or set to private on YouTube.');
                 }
             });
-
-            if (onEnded) {
-                player.on('ended', onEnded);
-            }
 
             playerInstanceRef.current = player;
         } catch (err) {
@@ -421,7 +444,7 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
                     /* YouTube Plyr Embed with Protected Pointer Events */
                     <div className="plyr__video-embed w-full h-full">
                         <iframe
-                            src={`https://www.youtube.com/embed/${youtubeId}?iv_load_policy=3&modestbranding=1&playsinline=1&showinfo=0&rel=0&enablejsapi=1`}
+                            src={`https://www.youtube-nocookie.com/embed/${youtubeId}?controls=0&modestbranding=1&rel=0&iv_load_policy=3&showinfo=0&disablekb=1&playsinline=1&enablejsapi=1&cc_load_policy=0&origin=${typeof window !== 'undefined' ? encodeURIComponent(window.location.origin) : ''}`}
                             allowFullScreen
                             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
                             referrerPolicy="strict-origin-when-cross-origin"
@@ -453,11 +476,11 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
                     </video>
                 )}
 
-                {/* Top Shield Mask: Conceals YouTube top bar, channel link, and title */}
+                {/* Top Shield Mask: Smoothly conceals YouTube native title & top controls with custom lesson title */}
                 {(youtubeId || vimeoId) && (
                     <div 
-                        className={`absolute top-0 left-0 right-0 h-16 z-[12] pointer-events-none bg-gradient-to-b from-black/90 via-black/40 to-transparent flex items-start px-4 pt-3 transition-opacity duration-300 ${
-                            isHovered ? 'opacity-100' : 'opacity-0'
+                        className={`absolute top-0 left-0 right-0 h-16 z-[12] pointer-events-none bg-gradient-to-b from-black/95 via-black/45 to-transparent flex items-start px-4 pt-3 transition-opacity duration-300 ${
+                            !isPlaying || isHovered ? 'opacity-100' : 'opacity-0'
                         }`}
                     >
                         {title && (
@@ -466,6 +489,15 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
                             </span>
                         )}
                     </div>
+                )}
+
+                {/* Soft Bottom-Right Mask: Elegantly softens YouTube corner watermark during pause without ugly hard black boxes */}
+                {(youtubeId || vimeoId) && (
+                    <div 
+                        className={`absolute bottom-0 right-0 w-36 h-16 z-[12] pointer-events-none bg-gradient-to-tl from-black/80 via-black/25 to-transparent transition-opacity duration-300 ${
+                            !isPlaying || isHovered ? 'opacity-100' : 'opacity-0'
+                        }`}
+                    />
                 )}
 
                 {/* Quality Change Toast Notification */}
@@ -644,6 +676,17 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
                 }
                 /* Ensure YouTube/Vimeo iframe pointer events are strictly disabled */
                 .plyr-protected-wrapper .plyr__video-embed iframe {
+                    pointer-events: none !important;
+                }
+
+                /* Strictly suppress captions/subtitles across the player */
+                .plyr-protected-wrapper .plyr__captions,
+                .plyr-protected-wrapper .plyr--video .plyr__captions,
+                .plyr-protected-wrapper .plyr__caption,
+                .plyr-protected-wrapper ::cue {
+                    display: none !important;
+                    opacity: 0 !important;
+                    visibility: hidden !important;
                     pointer-events: none !important;
                 }
 
