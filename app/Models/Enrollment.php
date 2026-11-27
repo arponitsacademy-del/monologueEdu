@@ -20,6 +20,9 @@ class Enrollment extends Model
         'nexpilot_id',
         'status',
         'access_key',
+        'profile_link',
+        'access_key_verified_at',
+        'access_key_verified_by',
         'enrolled_at',
         'expires_at',
     ];
@@ -28,6 +31,7 @@ class Enrollment extends Model
         'has_nexpilot' => 'boolean',
         'enrolled_at' => 'datetime',
         'expires_at' => 'datetime',
+        'access_key_verified_at' => 'datetime',
     ];
 
     protected static function boot()

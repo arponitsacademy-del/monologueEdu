@@ -19,7 +19,13 @@ import {
     Sparkles,
     Calendar,
     UserCheck,
-    X
+    X,
+    Link2,
+    Clock,
+    Plus,
+    Edit3,
+    Trash2,
+    Filter
 } from 'lucide-react';
 
 interface CourseItem {
@@ -44,6 +50,9 @@ interface StudentItem {
         status?: string;
     };
     access_key: string;
+    profile_link?: string | null;
+    is_verified?: boolean;
+    verified_at?: string | null;
     enrolled_at: string | null;
     status: string;
 }
@@ -54,7 +63,11 @@ interface VerificationResult {
     enrollment?: {
         id: number;
         access_key: string;
+        is_used: boolean;
         status: string;
+        status_label?: string;
+        profile_link?: string | null;
+        verified_at?: string | null;
         enrolled_at: string;
         user: {
             id: number;
@@ -83,6 +96,7 @@ export const AdminAccessKeysPage: React.FC = () => {
     const [students, setStudents] = useState<StudentItem[]>([]);
     const [loadingStudents, setLoadingStudents] = useState(false);
     const [studentSearch, setStudentSearch] = useState('');
+    const [statusFilter, setStatusFilter] = useState<'all' | 'verified' | 'available'>('all');
     const [currentPage, setCurrentPage] = useState(1);
     const [pagination, setPagination] = useState({
         total: 0,
@@ -90,15 +104,28 @@ export const AdminAccessKeysPage: React.FC = () => {
         last_page: 1,
         per_page: 50
     });
+    const [courseStats, setCourseStats] = useState({
+        total: 0,
+        verified: 0,
+        available: 0
+    });
 
     // Quick verification state
     const [verifyKeyInput, setVerifyKeyInput] = useState('');
     const [verifying, setVerifying] = useState(false);
     const [verifyResult, setVerifyResult] = useState<VerificationResult | null>(null);
     const [showVerifyModal, setShowVerifyModal] = useState(false);
+    const [modalProfileInput, setModalProfileInput] = useState('');
+    const [modalLinking, setModalLinking] = useState(false);
+
+    // Profile Link Add/Edit Modal
+    const [profileModalStudent, setProfileModalStudent] = useState<StudentItem | null>(null);
+    const [profileLinkInput, setProfileLinkInput] = useState('');
+    const [savingProfile, setSavingProfile] = useState(false);
 
     // Copy tracking
     const [copiedKey, setCopiedKey] = useState<string | null>(null);
+    const [copiedProfile, setCopiedProfile] = useState(false);
     const [regeneratingId, setRegeneratingId] = useState<number | null>(null);
 
     // Fetch all courses
@@ -117,13 +144,14 @@ export const AdminAccessKeysPage: React.FC = () => {
     };
 
     // Fetch students of selected course
-    const fetchCourseStudents = async (courseId: number, page = 1, search = '') => {
+    const fetchCourseStudents = async (courseId: number, page = 1, search = '', filter = statusFilter) => {
         setLoadingStudents(true);
         try {
             const { data } = await apiClient.get(`/admin/access-keys/courses/${courseId}`, {
                 params: {
                     page,
                     search: search.trim() || undefined,
+                    status_filter: filter !== 'all' ? filter : undefined,
                     per_page: 50
                 }
             });
@@ -134,6 +162,13 @@ export const AdminAccessKeysPage: React.FC = () => {
                 last_page: 1,
                 per_page: 50
             });
+            if (data.course) {
+                setCourseStats({
+                    total: data.course.total_enrolled || 0,
+                    verified: data.course.verified_count || 0,
+                    available: data.course.available_count || 0
+                });
+            }
             setCurrentPage(page);
         } catch (err) {
             console.error('Failed to load course students', err);
@@ -158,16 +193,17 @@ export const AdminAccessKeysPage: React.FC = () => {
     useEffect(() => {
         if (!selectedCourse) return;
         const timer = setTimeout(() => {
-            fetchCourseStudents(selectedCourse.id, 1, studentSearch);
+            fetchCourseStudents(selectedCourse.id, 1, studentSearch, statusFilter);
         }, 300);
         return () => clearTimeout(timer);
-    }, [studentSearch]);
+    }, [studentSearch, statusFilter]);
 
     const handleSelectCourse = (course: CourseItem) => {
         setSelectedCourse(course);
         setStudentSearch('');
+        setStatusFilter('all');
         setCurrentPage(1);
-        fetchCourseStudents(course.id, 1, '');
+        fetchCourseStudents(course.id, 1, '', 'all');
     };
 
     const handleBackToCourses = () => {
@@ -184,22 +220,35 @@ export const AdminAccessKeysPage: React.FC = () => {
         }, 2000);
     };
 
-    // Verify key directly
+    const handleCopyText = (text: string) => {
+        navigator.clipboard.writeText(text);
+        setCopiedProfile(true);
+        setTimeout(() => {
+            setCopiedProfile(false);
+        }, 2000);
+    };
+
+    // Quick Verify Key Search
     const handleVerifyKey = async (e?: React.FormEvent) => {
         if (e) e.preventDefault();
         const trimmed = verifyKeyInput.trim();
         if (!trimmed) return;
 
         setVerifying(true);
+        setModalProfileInput('');
         try {
             const { data } = await apiClient.post('/admin/access-keys/verify', { key: trimmed });
             setVerifyResult({
                 valid: data.found ?? true,
-                message: data.found ? 'শিক্ষার্থী ও অ্যাক্সেস কি সফলভাবে ভেরিফাই হয়েছে!' : (data.message || 'অ্যাক্সেস কি পাওয়া যায়নি।'),
+                message: data.found ? 'অ্যাক্সেস কি তথ্য পাওয়া গিয়েছে।' : (data.message || 'অ্যাক্সেস কি পাওয়া যায়নি।'),
                 enrollment: data.found ? {
                     id: data.enrollment_id,
                     access_key: data.access_key,
+                    is_used: Boolean(data.is_used),
                     status: data.status,
+                    status_label: data.status_label,
+                    profile_link: data.profile_link,
+                    verified_at: data.verified_at,
                     enrolled_at: data.enrolled_at,
                     user: data.user,
                     course: data.course
@@ -214,6 +263,170 @@ export const AdminAccessKeysPage: React.FC = () => {
             setShowVerifyModal(true);
         } finally {
             setVerifying(false);
+        }
+    };
+
+    // Link profile from inside the Verify Modal
+    const handleLinkProfileInModal = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!verifyResult?.enrollment) return;
+
+        const trimmed = modalProfileInput.trim();
+        if (!trimmed) {
+            alert('অনুগ্রহ করে শিক্ষার্থীর প্রোফাইল লিংক প্রবেশ করান।');
+            return;
+        }
+
+        setModalLinking(true);
+        try {
+            const { data } = await apiClient.post(`/admin/access-keys/${verifyResult.enrollment.id}/link-profile`, {
+                profile_link: trimmed
+            });
+
+            // Update verification result state in place
+            setVerifyResult(prev => {
+                if (!prev || !prev.enrollment) return prev;
+                return {
+                    ...prev,
+                    enrollment: {
+                        ...prev.enrollment,
+                        is_used: true,
+                        status: 'already_used',
+                        status_label: 'Already Used (ইতিমধ্যে ব্যবহৃত)',
+                        profile_link: data.profile_link,
+                        verified_at: data.verified_at
+                    }
+                };
+            });
+
+            // Update student list if loaded
+            setStudents(prev => prev.map(s => 
+                s.enrollment_id === verifyResult.enrollment?.id
+                    ? { ...s, profile_link: data.profile_link, is_verified: true, verified_at: data.verified_at }
+                    : s
+            ));
+
+            setModalProfileInput('');
+        } catch (err: any) {
+            alert(err.response?.data?.message || 'প্রোফাইল লিংক লিঙ্ক করতে সমস্যা হয়েছে।');
+        } finally {
+            setModalLinking(false);
+        }
+    };
+
+    // Unlink profile from inside the Verify Modal
+    const handleUnlinkProfileInModal = async () => {
+        if (!verifyResult?.enrollment) return;
+        if (!confirm('আপনি কি এই প্রোফাইল লিংক বাতিল করতে চান? এতে কি-টি পুনরায় ব্যবহারের উপযোগী (Available) হবে।')) {
+            return;
+        }
+
+        setModalLinking(true);
+        try {
+            await apiClient.delete(`/admin/access-keys/${verifyResult.enrollment.id}/unlink-profile`);
+
+            setVerifyResult(prev => {
+                if (!prev || !prev.enrollment) return prev;
+                return {
+                    ...prev,
+                    enrollment: {
+                        ...prev.enrollment,
+                        is_used: false,
+                        status: 'available',
+                        status_label: 'Available (ব্যবহারের জন্য প্রস্তুত)',
+                        profile_link: null,
+                        verified_at: null
+                    }
+                };
+            });
+
+            setStudents(prev => prev.map(s => 
+                s.enrollment_id === verifyResult.enrollment?.id
+                    ? { ...s, profile_link: null, is_verified: false, verified_at: null }
+                    : s
+            ));
+        } catch (err: any) {
+            alert(err.response?.data?.message || 'প্রোফাইল লিংক বাতিল করতে সমস্যা হয়েছে।');
+        } finally {
+            setModalLinking(false);
+        }
+    };
+
+    // Open Profile Modal from table
+    const handleOpenProfileModal = (student: StudentItem) => {
+        setProfileModalStudent(student);
+        setProfileLinkInput(student.profile_link || '');
+    };
+
+    // Save profile link from dedicated modal
+    const handleSaveProfile = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!profileModalStudent) return;
+
+        const trimmed = profileLinkInput.trim();
+        if (!trimmed) {
+            alert('অনুগ্রহ করে প্রোফাইল লিংক দিন।');
+            return;
+        }
+
+        setSavingProfile(true);
+        try {
+            const { data } = await apiClient.post(`/admin/access-keys/${profileModalStudent.enrollment_id}/link-profile`, {
+                profile_link: trimmed
+            });
+
+            setStudents(prev => prev.map(s => 
+                s.enrollment_id === profileModalStudent.enrollment_id
+                    ? { ...s, profile_link: data.profile_link, is_verified: true, verified_at: data.verified_at }
+                    : s
+            ));
+
+            if (selectedCourse) {
+                setCourseStats(prev => ({
+                    ...prev,
+                    verified: prev.verified + (profileModalStudent.profile_link ? 0 : 1),
+                    available: prev.available - (profileModalStudent.profile_link ? 0 : 1)
+                }));
+            }
+
+            setProfileModalStudent(null);
+        } catch (err: any) {
+            alert(err.response?.data?.message || 'প্রোফাইল লিংক সংরক্ষণ করতে সমস্যা হয়েছে।');
+        } finally {
+            setSavingProfile(false);
+        }
+    };
+
+    // Unlink profile from dedicated modal
+    const handleUnlinkProfile = async () => {
+        if (!profileModalStudent) return;
+        if (!confirm('আপনি কি এই প্রোফাইল লিংক বাতিল করতে চান? এতে কি-টি পুনরায় ব্যবহারের উপযোগী (Available) হবে।')) {
+            return;
+        }
+
+        setSavingProfile(true);
+        try {
+            await apiClient.delete(`/admin/access-keys/${profileModalStudent.enrollment_id}/unlink-profile`);
+
+            setStudents(prev => prev.map(s => 
+                s.enrollment_id === profileModalStudent.enrollment_id
+                    ? { ...s, profile_link: null, is_verified: false, verified_at: null }
+                    : s
+            ));
+
+            if (selectedCourse) {
+                setCourseStats(prev => ({
+                    ...prev,
+                    verified: Math.max(0, prev.verified - 1),
+                    available: prev.available + 1
+                }));
+            }
+
+            setProfileModalStudent(null);
+        } catch (err: any) {
+            alert(err.response?.data?.message || 'প্রোফাইল লিংক বাতিল করতে সমস্যা হয়েছে।');
+        } finally {
+            setSavingProfile(false);
         }
     };
 
@@ -249,21 +462,26 @@ export const AdminAccessKeysPage: React.FC = () => {
                         <div className="p-2.5 bg-white/10 rounded-xl backdrop-blur-xs border border-white/20">
                             <KeyRound className="w-6 h-6 text-sky-200" />
                         </div>
-                        <h1 className="text-2xl font-bold tracking-tight">Access Key (অ্যাক্সেস কি ম্যানেজমেন্ট)</h1>
+                        <h1 className="text-2xl font-bold tracking-tight">Access Key ও প্রোফাইল ভেরিফিকেশন</h1>
                     </div>
-                    <p className="text-sky-100 text-sm mt-2 max-w-2xl">
-                        কোর্সের শিক্ষার্থীদের অ্যাক্সেস কি তালিকা দেখুন, কপি করুন অথবা ফেসবুক গ্রুপ ও প্রাইভেট কমিউনিটিতে রিকোয়েস্ট দেওয়া শিক্ষার্থীর অ্যাক্সেস কি সরাসরি ভেরিফাই করুন।
+                    <p className="text-sky-100 text-sm mt-2 max-w-2xl leading-relaxed">
+                        ফেসবুক গ্রুপ বা প্রাইভেট কমিউনিটিতে রিকোয়েস্ট দেওয়া শিক্ষার্থীর অ্যাক্সেস কি সার্চ করে ভেরিফাই করুন, কোর্স চেক করুন এবং আইডি লিংক সংযুক্ত করে ভেরিফাইড হিসেবে সংরক্ষণ করুন।
                     </p>
                 </div>
             </div>
 
             {/* Quick Access Key Verification Card */}
             <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-xs">
-                <div className="flex items-center gap-2 mb-3">
-                    <ShieldCheck className="w-5 h-5 text-emerald-500" />
-                    <h2 className="font-bold text-slate-800 dark:text-slate-100 text-sm">
-                        সরাসরি অ্যাক্সেস কি ভেরিফিকেশন (Quick Key Verifier)
-                    </h2>
+                <div className="flex items-center justify-between gap-2 mb-3">
+                    <div className="flex items-center gap-2">
+                        <ShieldCheck className="w-5 h-5 text-emerald-500" />
+                        <h2 className="font-bold text-slate-800 dark:text-slate-100 text-sm">
+                            গ্রুপ রিকোয়েস্ট অ্যাক্সেস কি সার্চ ও ভেরিফিকেশন (Quick Key Verifier)
+                        </h2>
+                    </div>
+                    <span className="text-[11px] font-bold text-slate-400 dark:text-slate-500 hidden sm:inline">
+                        সার্চ করলে কোর্স নাম, স্ট্যাটাস (Available / Already Used) ও প্রোফাইল লিংক দেখাবে
+                    </span>
                 </div>
                 <form onSubmit={handleVerifyKey} className="flex flex-col sm:flex-row gap-3">
                     <div className="relative flex-1">
@@ -272,7 +490,7 @@ export const AdminAccessKeysPage: React.FC = () => {
                             type="text"
                             value={verifyKeyInput}
                             onChange={(e) => setVerifyKeyInput(e.target.value.toUpperCase())}
-                            placeholder="এখানে অ্যাক্সেস কি পেস্ট করুন (যেমন: MN-ABCD-1234)..."
+                            placeholder="গ্রুপে শিক্ষার্থীর দেওয়া অ্যাক্সেস কি পেস্ট করুন (যেমন: MN-ABCD-1234)..."
                             className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 text-slate-900 dark:text-white font-mono text-sm placeholder:text-slate-400 focus:outline-hidden focus:ring-2 focus:ring-sky-500"
                         />
                     </div>
@@ -284,9 +502,9 @@ export const AdminAccessKeysPage: React.FC = () => {
                         {verifying ? (
                             <Loader2 className="w-4 h-4 animate-spin" />
                         ) : (
-                            <UserCheck className="w-4 h-4" />
+                            <Search className="w-4 h-4" />
                         )}
-                        <span>ভেরিফাই করুন</span>
+                        <span>অ্যাক্সেস কি সার্চ করুন</span>
                     </button>
                 </form>
             </div>
@@ -294,7 +512,7 @@ export const AdminAccessKeysPage: React.FC = () => {
             {/* VIEW 1: SELECTED COURSE DRILL-DOWN */}
             {selectedCourse ? (
                 <div className="space-y-6">
-                    {/* Top Bar with Back Button */}
+                    {/* Top Bar with Back Button & Stats */}
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                         <button
                             type="button"
@@ -305,8 +523,16 @@ export const AdminAccessKeysPage: React.FC = () => {
                             <span>সকল কোর্সে ফিরে যান</span>
                         </button>
 
-                        <div className="text-sm font-semibold text-slate-500 dark:text-slate-400">
-                            মোট শিক্ষার্থী: <span className="text-slate-900 dark:text-white font-bold">{pagination.total}</span> জন
+                        <div className="flex items-center gap-3 text-xs">
+                            <span className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold border border-slate-200 dark:border-slate-700">
+                                মোট শিক্ষার্থী: {courseStats.total}
+                            </span>
+                            <span className="px-3 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 font-bold border border-emerald-200 dark:border-emerald-800">
+                                ভেরিফাইড (Verified): {courseStats.verified}
+                            </span>
+                            <span className="px-3 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 font-bold border border-amber-200 dark:border-amber-800">
+                                অব্যবহৃত (Available): {courseStats.available}
+                            </span>
                         </div>
                     </div>
 
@@ -329,21 +555,37 @@ export const AdminAccessKeysPage: React.FC = () => {
                                     {selectedCourse.title}
                                 </h2>
                                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                                    কোর্সের প্রতিটি শিক্ষার্থীর জন্য নির্ধারিত স্বয়ংক্রিয় অ্যাক্সেস কি তালিকা নিচে রয়েছে।
+                                    কোর্সের প্রতিটি শিক্ষার্থীর অ্যাক্সেস কি ও ভেরিফাইড প্রোফাইল লিংক নিচে প্রদর্শিত হচ্ছে।
                                 </p>
                             </div>
                         </div>
 
-                        {/* Search Input for Students */}
-                        <div className="relative w-full md:w-80">
-                            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-                            <input
-                                type="text"
-                                value={studentSearch}
-                                onChange={(e) => setStudentSearch(e.target.value)}
-                                placeholder="নাম, ফোন বা কি দিয়ে খুঁজুন..."
-                                className="w-full pl-10 pr-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 text-slate-900 dark:text-white text-xs placeholder:text-slate-400 focus:outline-hidden focus:ring-2 focus:ring-sky-500"
-                            />
+                        {/* Search & Filter Controls */}
+                        <div className="flex flex-col sm:flex-row items-center gap-2.5 w-full md:w-auto">
+                            {/* Filter Dropdown */}
+                            <div className="relative w-full sm:w-44">
+                                <select
+                                    value={statusFilter}
+                                    onChange={(e) => setStatusFilter(e.target.value as any)}
+                                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 text-slate-800 dark:text-slate-200 text-xs font-bold focus:outline-hidden focus:ring-2 focus:ring-sky-500"
+                                >
+                                    <option value="all">সব শিক্ষার্থী ({pagination.total})</option>
+                                    <option value="verified">শুধুমাত্র Verified</option>
+                                    <option value="available">শুধুমাত্র Available</option>
+                                </select>
+                            </div>
+
+                            {/* Search Input for Students */}
+                            <div className="relative w-full sm:w-64">
+                                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400" />
+                                <input
+                                    type="text"
+                                    value={studentSearch}
+                                    onChange={(e) => setStudentSearch(e.target.value)}
+                                    placeholder="নাম, ফোন, কি বা লিংক খুঁজুন..."
+                                    className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 text-slate-900 dark:text-white text-xs placeholder:text-slate-400 focus:outline-hidden focus:ring-2 focus:ring-sky-500"
+                                />
+                            </div>
                         </div>
                     </div>
 
@@ -352,7 +594,7 @@ export const AdminAccessKeysPage: React.FC = () => {
                         {loadingStudents ? (
                             <div className="py-20 flex flex-col items-center justify-center text-slate-400 space-y-3">
                                 <Loader2 className="w-8 h-8 animate-spin text-sky-500" />
-                                <p className="text-sm font-semibold">শিক্ষার্থীদের অ্যাক্সেস কি লোড হচ্ছে...</p>
+                                <p className="text-sm font-semibold">শিক্ষার্থীদের অ্যাক্সেস কি তালিকা লোড হচ্ছে...</p>
                             </div>
                         ) : students.length === 0 ? (
                             <div className="py-20 text-center px-4">
@@ -360,10 +602,10 @@ export const AdminAccessKeysPage: React.FC = () => {
                                     <Users className="w-8 h-8" />
                                 </div>
                                 <h3 className="text-lg font-bold text-slate-800 dark:text-slate-200">
-                                    {studentSearch ? 'কোনো শিক্ষার্থী পাওয়া যায়নি' : 'এই কোর্সে এখনো কোনো শিক্ষার্থী নেই'}
+                                    {studentSearch || statusFilter !== 'all' ? 'কোনো ফলাফল পাওয়া যায়নি' : 'এই কোর্সে এখনো কোনো শিক্ষার্থী নেই'}
                                 </h3>
                                 <p className="text-sm text-slate-500 dark:text-slate-400 mt-1 max-w-sm mx-auto">
-                                    {studentSearch ? 'অন্য নাম, মোবাইল নম্বর বা অ্যাক্সেস কি লিখে আবার চেষ্টা করুন।' : 'কোর্সে শিক্ষার্থী এনরোল হলে তাদের অ্যাক্সেস কি স্বয়ংক্রিয়ভাবে তৈরি হবে।'}
+                                    ফিল্টার পরিবর্তন করে আবার চেষ্টা করুন অথবা শিক্ষার্থীরা এনরোল হলে তাদের অ্যাক্সেস কি স্বয়ংক্রিয়ভাবে তৈরি হবে।
                                 </p>
                             </div>
                         ) : (
@@ -375,14 +617,17 @@ export const AdminAccessKeysPage: React.FC = () => {
                                             <th className="py-3.5 px-4">শিক্ষার্থী (Student)</th>
                                             <th className="py-3.5 px-4">মোবাইল ও ইমেইল</th>
                                             <th className="py-3.5 px-4">অ্যাক্সেস কি (Access Key)</th>
-                                            <th className="py-3.5 px-4">এনরোলমেন্ট তারিখ</th>
-                                            <th className="py-3.5 px-4 text-right">রিসেন্ট/নতুন কি</th>
+                                            <th className="py-3.5 px-4">স্ট্যাটাস (Status)</th>
+                                            <th className="py-3.5 px-4">প্রোফাইল লিংক (Profile)</th>
+                                            <th className="py-3.5 px-4">এনরোল তারিখ</th>
+                                            <th className="py-3.5 px-4 text-right">নতুন কি</th>
                                         </tr>
                                     </thead>
                                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 text-sm">
                                         {students.map((student, idx) => {
                                             const serialNo = (currentPage - 1) * pagination.per_page + idx + 1;
                                             const isCopied = copiedKey === student.access_key;
+                                            const isVerified = Boolean(student.profile_link);
 
                                             return (
                                                 <tr key={student.enrollment_id} className="hover:bg-slate-50/60 dark:hover:bg-slate-850/40 transition-colors">
@@ -439,7 +684,7 @@ export const AdminAccessKeysPage: React.FC = () => {
                                                                 {isCopied ? (
                                                                     <>
                                                                         <Check className="w-3.5 h-3.5" />
-                                                                        <span className="text-[11px] font-bold">কপি হয়েছে</span>
+                                                                        <span className="text-[11px] font-bold">কপি</span>
                                                                     </>
                                                                 ) : (
                                                                     <>
@@ -449,6 +694,54 @@ export const AdminAccessKeysPage: React.FC = () => {
                                                                 )}
                                                             </button>
                                                         </div>
+                                                    </td>
+                                                    {/* Status Column */}
+                                                    <td className="py-3.5 px-4">
+                                                        {isVerified ? (
+                                                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                                                                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                                                                <span>Verified</span>
+                                                            </span>
+                                                        ) : (
+                                                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
+                                                                <Clock className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                                                                <span>Available</span>
+                                                            </span>
+                                                        )}
+                                                    </td>
+                                                    {/* Profile Link Column */}
+                                                    <td className="py-3.5 px-4">
+                                                        {isVerified && student.profile_link ? (
+                                                            <div className="flex items-center gap-1.5">
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => handleOpenProfileModal(student)}
+                                                                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-sky-50 hover:bg-sky-100 dark:bg-sky-950/60 dark:hover:bg-sky-900 border border-sky-200 dark:border-sky-800 text-sky-700 dark:text-sky-300 text-xs font-bold transition-all cursor-pointer"
+                                                                    title="প্রোফাইল ও বিস্তারিত দেখুন"
+                                                                >
+                                                                    <UserCheck className="w-3.5 h-3.5" />
+                                                                    <span>প্রোফাইল দেখুন</span>
+                                                                </button>
+                                                                <a
+                                                                    href={student.profile_link.startsWith('http') ? student.profile_link : `https://${student.profile_link}`}
+                                                                    target="_blank"
+                                                                    rel="noopener noreferrer"
+                                                                    className="p-1.5 rounded-lg text-slate-500 hover:text-sky-600 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 transition-colors"
+                                                                    title="নতুন ট্যাবে ওপেন করুন"
+                                                                >
+                                                                    <ExternalLink className="w-3.5 h-3.5" />
+                                                                </a>
+                                                            </div>
+                                                        ) : (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleOpenProfileModal(student)}
+                                                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:hover:bg-emerald-900 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 text-xs font-bold transition-all cursor-pointer"
+                                                            >
+                                                                <Plus className="w-3.5 h-3.5" />
+                                                                <span>+ লিংক যুক্ত করুন</span>
+                                                            </button>
+                                                        )}
                                                     </td>
                                                     <td className="py-3.5 px-4 text-xs text-slate-600 dark:text-slate-400 whitespace-nowrap">
                                                         {student.enrolled_at ? new Date(student.enrolled_at).toLocaleDateString('bn-BD', {
@@ -487,7 +780,7 @@ export const AdminAccessKeysPage: React.FC = () => {
                                     <button
                                         type="button"
                                         disabled={pagination.current_page <= 1}
-                                        onClick={() => fetchCourseStudents(selectedCourse.id, pagination.current_page - 1, studentSearch)}
+                                        onClick={() => fetchCourseStudents(selectedCourse.id, pagination.current_page - 1, studentSearch, statusFilter)}
                                         className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold disabled:opacity-40 cursor-pointer"
                                     >
                                         পূর্ববর্তী
@@ -495,7 +788,7 @@ export const AdminAccessKeysPage: React.FC = () => {
                                     <button
                                         type="button"
                                         disabled={pagination.current_page >= pagination.last_page}
-                                        onClick={() => fetchCourseStudents(selectedCourse.id, pagination.current_page + 1, studentSearch)}
+                                        onClick={() => fetchCourseStudents(selectedCourse.id, pagination.current_page + 1, studentSearch, statusFilter)}
                                         className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold disabled:opacity-40 cursor-pointer"
                                     >
                                         পরবর্তী
@@ -549,43 +842,40 @@ export const AdminAccessKeysPage: React.FC = () => {
                                     key={course.id}
                                     className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-xs hover:shadow-md hover:border-sky-300 dark:hover:border-sky-700 transition-all flex flex-col"
                                 >
-                                    <div className="relative aspect-video bg-slate-100 dark:bg-slate-800">
-                                        {course.thumbnail ? (
+                                    {course.thumbnail ? (
+                                        <div className="h-44 w-full bg-slate-100 dark:bg-slate-800 relative overflow-hidden">
                                             <img
                                                 src={course.thumbnail}
                                                 alt={course.title}
                                                 className="w-full h-full object-cover"
                                             />
-                                        ) : (
-                                            <div className="w-full h-full flex items-center justify-center text-slate-400">
-                                                <BookOpen className="w-10 h-10" />
+                                            <div className="absolute top-3 right-3 px-2.5 py-1 rounded-full bg-slate-900/80 backdrop-blur-xs text-white text-xs font-bold">
+                                                {course.enrollments_count || 0} জন শিক্ষার্থী
                                             </div>
-                                        )}
-                                        <div className="absolute top-3 right-3">
-                                            <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-white/90 dark:bg-slate-900/90 text-slate-800 dark:text-slate-200 backdrop-blur-xs shadow-xs">
-                                                {course.status === 'published' ? 'Active' : course.status}
-                                            </span>
                                         </div>
-                                    </div>
+                                    ) : (
+                                        <div className="h-44 w-full bg-gradient-to-br from-sky-50 to-indigo-50 dark:from-slate-850 dark:to-indigo-950/40 flex items-center justify-center text-sky-500 relative">
+                                            <BookOpen className="w-12 h-12 stroke-1" />
+                                            <div className="absolute top-3 right-3 px-2.5 py-1 rounded-full bg-slate-900/80 backdrop-blur-xs text-white text-xs font-bold">
+                                                {course.enrollments_count || 0} জন শিক্ষার্থী
+                                            </div>
+                                        </div>
+                                    )}
 
-                                    <div className="p-5 flex-1 flex flex-col justify-between">
+                                    <div className="p-5 flex-1 flex flex-col justify-between space-y-4">
                                         <div>
-                                            <h3 className="font-bold text-slate-900 dark:text-white line-clamp-2 text-base">
+                                            <h3 className="font-bold text-slate-900 dark:text-white text-base line-clamp-2">
                                                 {course.title}
                                             </h3>
-                                            <div className="flex items-center gap-2 mt-3 text-xs text-slate-500 dark:text-slate-400">
-                                                <Users className="w-4 h-4 text-sky-500" />
-                                                <span>এনরোল্ড শিক্ষার্থী: <strong className="text-slate-800 dark:text-slate-200 font-bold">{course.enrollments_count || 0}</strong> জন</span>
-                                            </div>
                                         </div>
 
                                         <button
                                             type="button"
                                             onClick={() => handleSelectCourse(course)}
-                                            className="mt-5 w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-sky-50 hover:bg-sky-600 text-sky-700 hover:text-white dark:bg-slate-800 dark:hover:bg-sky-600 dark:text-sky-300 dark:hover:text-white font-bold text-xs transition-all cursor-pointer"
+                                            className="w-full py-2.5 px-4 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer shadow-xs"
                                         >
                                             <KeyRound className="w-4 h-4" />
-                                            <span>শিক্ষার্থী ও অ্যাক্সেস কি তালিকা</span>
+                                            <span>অ্যাক্সেস কি তালিকা দেখুন</span>
                                         </button>
                                     </div>
                                 </div>
@@ -595,22 +885,42 @@ export const AdminAccessKeysPage: React.FC = () => {
                 </div>
             )}
 
-            {/* Verification Result Modal */}
+            {/* MODAL 1: QUICK ACCESS KEY VERIFICATION & SEARCH MODAL */}
             {showVerifyModal && verifyResult && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
-                    <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 overflow-y-auto">
+                    <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl w-full max-w-lg shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150 my-6">
+                        {/* Header */}
                         <div className={`p-5 flex items-center justify-between text-white ${
-                            verifyResult.valid ? 'bg-emerald-600' : 'bg-rose-600'
+                            !verifyResult.valid 
+                                ? 'bg-rose-600' 
+                                : verifyResult.enrollment?.is_used 
+                                    ? 'bg-amber-600' 
+                                    : 'bg-emerald-600'
                         }`}>
                             <div className="flex items-center gap-2.5">
-                                {verifyResult.valid ? (
-                                    <CheckCircle2 className="w-6 h-6" />
-                                ) : (
+                                {!verifyResult.valid ? (
                                     <AlertCircle className="w-6 h-6" />
+                                ) : verifyResult.enrollment?.is_used ? (
+                                    <Clock className="w-6 h-6" />
+                                ) : (
+                                    <CheckCircle2 className="w-6 h-6" />
                                 )}
-                                <h3 className="font-bold text-base">
-                                    {verifyResult.valid ? 'সঠিক অ্যাক্সেস কি (Valid Access Key)' : 'অকার্যকর অ্যাক্সেস কি (Invalid)'}
-                                </h3>
+                                <div>
+                                    <h3 className="font-bold text-base">
+                                        {!verifyResult.valid 
+                                            ? 'অকার্যকর কি (Invalid Key)' 
+                                            : verifyResult.enrollment?.is_used 
+                                                ? 'Already Used (ইতিমধ্যে ব্যবহৃত)' 
+                                                : 'Available (ব্যবহারের জন্য প্রস্তুত)'}
+                                    </h3>
+                                    <p className="text-xs text-white/85">
+                                        {!verifyResult.valid 
+                                            ? 'কোনো ম্যাচ পাওয়া যায়নি' 
+                                            : verifyResult.enrollment?.is_used 
+                                                ? 'এই কি-টি ইতিমধ্যে একটি প্রোফাইলে ভেরিফাই হয়েছে' 
+                                                : 'এই কি-টি বৈধ এবং এখনো ফ্রি রয়েছে'}
+                                    </p>
+                                </div>
                             </div>
                             <button
                                 type="button"
@@ -621,66 +931,265 @@ export const AdminAccessKeysPage: React.FC = () => {
                             </button>
                         </div>
 
-                        <div className="p-6 space-y-4">
-                            <p className="text-sm font-semibold text-slate-700 dark:text-slate-300">
-                                {verifyResult.message}
-                            </p>
-
-                            {verifyResult.enrollment && (
-                                <div className="bg-slate-50 dark:bg-slate-800/60 rounded-xl p-4 border border-slate-200 dark:border-slate-700 space-y-3">
-                                    <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-700 pb-2">
-                                        <span className="text-xs text-slate-500">অ্যাক্সেস কি:</span>
-                                        <span className="font-mono font-bold text-sky-600 dark:text-sky-400">
-                                            {verifyResult.enrollment.access_key}
-                                        </span>
-                                    </div>
-
-                                    <div>
-                                        <div className="text-xs text-slate-400">শিক্ষার্থীর নাম:</div>
-                                        <div className="font-bold text-slate-900 dark:text-white text-base">
-                                            {verifyResult.enrollment.user.name}
+                        <div className="p-6 space-y-4 max-h-[80vh] overflow-y-auto">
+                            {!verifyResult.valid ? (
+                                <div className="p-4 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-300 text-sm font-semibold">
+                                    {verifyResult.message}
+                                </div>
+                            ) : verifyResult.enrollment && (
+                                <div className="space-y-4">
+                                    {/* Course Badge Card */}
+                                    <div className="bg-sky-50 dark:bg-sky-950/50 rounded-2xl p-4 border border-sky-200 dark:border-sky-800 flex items-center gap-3">
+                                        {verifyResult.enrollment.course.thumbnail ? (
+                                            <img
+                                                src={verifyResult.enrollment.course.thumbnail}
+                                                alt={verifyResult.enrollment.course.title}
+                                                className="w-14 h-12 object-cover rounded-xl shrink-0"
+                                            />
+                                        ) : (
+                                            <div className="w-14 h-12 bg-sky-200 dark:bg-sky-900 rounded-xl flex items-center justify-center text-sky-700 dark:text-sky-300 shrink-0">
+                                                <BookOpen className="w-6 h-6" />
+                                            </div>
+                                        )}
+                                        <div className="min-w-0">
+                                            <div className="text-[11px] font-bold text-sky-600 dark:text-sky-400 uppercase tracking-wider">
+                                                কোর্সের নাম
+                                            </div>
+                                            <div className="font-bold text-slate-900 dark:text-white text-sm truncate">
+                                                {verifyResult.enrollment.course.title}
+                                            </div>
                                         </div>
                                     </div>
 
-                                    <div className="grid grid-cols-2 gap-2 text-xs">
-                                        <div>
-                                            <span className="text-slate-400">মোবাইল: </span>
-                                            <span className="font-semibold text-slate-700 dark:text-slate-300">
-                                                {verifyResult.enrollment.user.phone || '—'}
+                                    {/* Student Info Card */}
+                                    <div className="bg-slate-50 dark:bg-slate-800/60 rounded-2xl p-4 border border-slate-200 dark:border-slate-700 space-y-3">
+                                        <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-700 pb-2">
+                                            <span className="text-xs font-semibold text-slate-500">অ্যাক্সেস কি:</span>
+                                            <span className="font-mono font-bold text-sky-600 dark:text-sky-400 text-sm">
+                                                {verifyResult.enrollment.access_key}
                                             </span>
                                         </div>
+
                                         <div>
-                                            <span className="text-slate-400">ইমেইল: </span>
-                                            <span className="font-semibold text-slate-700 dark:text-slate-300">
-                                                {verifyResult.enrollment.user.email || '—'}
-                                            </span>
+                                            <div className="text-xs text-slate-400">শিক্ষার্থীর নাম:</div>
+                                            <div className="font-bold text-slate-900 dark:text-white text-base">
+                                                {verifyResult.enrollment.user.name}
+                                            </div>
+                                            {verifyResult.enrollment.user.registration_number && (
+                                                <div className="text-xs font-mono text-slate-500">
+                                                    রেজিস্ট্রেশন: {verifyResult.enrollment.user.registration_number}
+                                                </div>
+                                            )}
+                                        </div>
+
+                                        <div className="grid grid-cols-2 gap-2 text-xs">
+                                            <div>
+                                                <span className="text-slate-400">মোবাইল: </span>
+                                                <span className="font-semibold text-slate-700 dark:text-slate-300">
+                                                    {verifyResult.enrollment.user.phone || '—'}
+                                                </span>
+                                            </div>
+                                            <div>
+                                                <span className="text-slate-400">ইমেইল: </span>
+                                                <span className="font-semibold text-slate-700 dark:text-slate-300 truncate block">
+                                                    {verifyResult.enrollment.user.email || '—'}
+                                                </span>
+                                            </div>
+                                        </div>
+
+                                        <div className="text-[11px] text-slate-500 border-t border-slate-200 dark:border-slate-700 pt-2">
+                                            এনরোলমেন্ট তারিখ: {new Date(verifyResult.enrollment.enrolled_at).toLocaleDateString('bn-BD', {
+                                                day: 'numeric',
+                                                month: 'short',
+                                                year: 'numeric'
+                                            })}
                                         </div>
                                     </div>
 
-                                    <div className="border-t border-slate-200 dark:border-slate-700 pt-2">
-                                        <div className="text-xs text-slate-400">কোর্সের নাম:</div>
-                                        <div className="font-bold text-sky-700 dark:text-sky-300 text-sm mt-0.5">
-                                            {verifyResult.enrollment.course.title}
-                                        </div>
-                                    </div>
+                                    {/* CASE 1: ALREADY USED */}
+                                    {verifyResult.enrollment.is_used ? (
+                                        <div className="bg-amber-50 dark:bg-amber-950/40 rounded-2xl p-4 border border-amber-200 dark:border-amber-800 space-y-3">
+                                            <div className="flex items-center gap-2 text-amber-800 dark:text-amber-300 font-bold text-xs uppercase tracking-wider">
+                                                <AlertCircle className="w-4 h-4 text-amber-600" />
+                                                <span>সংযুক্ত সোশ্যাল / ফেসবুক প্রোফাইল</span>
+                                            </div>
 
-                                    <div className="text-xs text-slate-500 pt-1">
-                                        এনরোলমেন্ট তারিখ: {new Date(verifyResult.enrollment.enrolled_at).toLocaleDateString('bn-BD', {
-                                            day: 'numeric',
-                                            month: 'short',
-                                            year: 'numeric'
-                                        })}
-                                    </div>
+                                            <div className="p-3 bg-white dark:bg-slate-900 rounded-xl border border-amber-200/80 dark:border-amber-900/60 flex items-center justify-between gap-2">
+                                                <span className="text-xs font-mono text-slate-800 dark:text-slate-200 truncate select-all">
+                                                    {verifyResult.enrollment.profile_link}
+                                                </span>
+                                                <div className="flex items-center gap-1 shrink-0">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleCopyText(verifyResult.enrollment?.profile_link || '')}
+                                                        className="p-1.5 rounded-lg text-slate-500 hover:text-sky-600 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                                                        title="লিংক কপি করুন"
+                                                    >
+                                                        {copiedProfile ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                                                    </button>
+                                                    <a
+                                                        href={verifyResult.enrollment.profile_link?.startsWith('http') ? verifyResult.enrollment.profile_link : `https://${verifyResult.enrollment.profile_link}`}
+                                                        target="_blank"
+                                                        rel="noopener noreferrer"
+                                                        className="p-1.5 rounded-lg text-sky-600 hover:bg-sky-50 dark:hover:bg-sky-950/60 transition-colors"
+                                                        title="প্রোফাইল ওপেন করুন"
+                                                    >
+                                                        <ExternalLink className="w-3.5 h-3.5" />
+                                                    </a>
+                                                </div>
+                                            </div>
+
+                                            {verifyResult.enrollment.verified_at && (
+                                                <div className="text-[11px] text-amber-700 dark:text-amber-400">
+                                                    ভেরিফিকেশনের তারিখ: {new Date(verifyResult.enrollment.verified_at).toLocaleString('bn-BD')}
+                                                </div>
+                                            )}
+
+                                            <div className="pt-1 flex items-center justify-end">
+                                                <button
+                                                    type="button"
+                                                    onClick={handleUnlinkProfileInModal}
+                                                    disabled={modalLinking}
+                                                    className="text-xs font-bold text-rose-600 hover:text-rose-700 dark:text-rose-400 hover:underline cursor-pointer disabled:opacity-50"
+                                                >
+                                                    {modalLinking ? 'বাতিল হচ্ছে...' : 'প্রোফাইল লিংক আনলিঙ্ক / বাতিল করুন'}
+                                                </button>
+                                            </div>
+                                        </div>
+                                    ) : (
+                                        /* CASE 2: AVAILABLE - FORM TO LINK & VERIFY */
+                                        <div className="bg-emerald-50 dark:bg-emerald-950/40 rounded-2xl p-4 border border-emerald-200 dark:border-emerald-800 space-y-3">
+                                            <div className="flex items-center gap-2 text-emerald-800 dark:text-emerald-300 font-bold text-xs">
+                                                <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                                                <span>গ্রুপ রিকোয়েস্টের ফেসবুক/প্রোফাইল আইডি লিংক দিয়ে ভেরিফাই করুন:</span>
+                                            </div>
+
+                                            <form onSubmit={handleLinkProfileInModal} className="space-y-3">
+                                                <div className="relative">
+                                                    <Link2 className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                                                    <input
+                                                        type="text"
+                                                        value={modalProfileInput}
+                                                        onChange={(e) => setModalProfileInput(e.target.value)}
+                                                        placeholder="যেমন: https://www.facebook.com/username..."
+                                                        className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-emerald-300 dark:border-emerald-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white text-xs placeholder:text-slate-400 focus:outline-hidden focus:ring-2 focus:ring-emerald-500 font-mono"
+                                                    />
+                                                </div>
+
+                                                <button
+                                                    type="submit"
+                                                    disabled={modalLinking || !modalProfileInput.trim()}
+                                                    className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-md transition-all cursor-pointer disabled:opacity-50"
+                                                >
+                                                    {modalLinking ? (
+                                                        <Loader2 className="w-4 h-4 animate-spin" />
+                                                    ) : (
+                                                        <Check className="w-4 h-4" />
+                                                    )}
+                                                    <span>ভেরিফাই ও প্রোফাইল যুক্ত করুন</span>
+                                                </button>
+                                            </form>
+                                        </div>
+                                    )}
                                 </div>
                             )}
 
                             <button
                                 type="button"
                                 onClick={() => setShowVerifyModal(false)}
-                                className="w-full py-2.5 rounded-xl bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 font-bold text-sm cursor-pointer"
+                                className="w-full py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 font-bold text-xs cursor-pointer transition-colors"
                             >
                                 বন্ধ করুন
                             </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* MODAL 2: DEDICATED PROFILE LINK VIEW / EDIT / ADD MODAL */}
+            {profileModalStudent && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
+                    <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl w-full max-w-md shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+                        <div className="p-5 bg-sky-600 text-white flex items-center justify-between">
+                            <div className="flex items-center gap-2">
+                                <Link2 className="w-5 h-5" />
+                                <h3 className="font-bold text-base">
+                                    {profileModalStudent.profile_link ? 'প্রোফাইল লিংক ও ভেরিফিকেশন' : 'নতুন প্রোফাইল লিংক যুক্ত করুন'}
+                                </h3>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setProfileModalStudent(null)}
+                                className="p-1 rounded-lg hover:bg-white/20 transition-colors cursor-pointer"
+                            >
+                                <X className="w-5 h-5" />
+                            </button>
+                        </div>
+
+                        <div className="p-6 space-y-4">
+                            {/* Student Preview Info */}
+                            <div className="p-3.5 bg-slate-50 dark:bg-slate-800/60 rounded-xl border border-slate-200 dark:border-slate-700 text-xs space-y-1">
+                                <div className="font-bold text-slate-900 dark:text-white text-sm">
+                                    {profileModalStudent.user.name}
+                                </div>
+                                <div className="text-slate-500 font-mono">
+                                    অ্যাক্সেস কি: <span className="font-bold text-sky-600 dark:text-sky-400">{profileModalStudent.access_key}</span>
+                                </div>
+                                {profileModalStudent.user.phone && (
+                                    <div className="text-slate-500">
+                                        ফোন: {profileModalStudent.user.phone}
+                                    </div>
+                                )}
+                            </div>
+
+                            {/* Form */}
+                            <form onSubmit={handleSaveProfile} className="space-y-4">
+                                <div className="space-y-1.5">
+                                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+                                        শিক্ষার্থীর ফেসবুক বা সোশ্যাল প্রোফাইল লিংক:
+                                    </label>
+                                    <div className="relative">
+                                        <Link2 className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                                        <input
+                                            type="text"
+                                            value={profileLinkInput}
+                                            onChange={(e) => setProfileLinkInput(e.target.value)}
+                                            placeholder="https://facebook.com/username..."
+                                            className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 text-slate-900 dark:text-white text-xs font-mono focus:outline-hidden focus:ring-2 focus:ring-sky-500"
+                                        />
+                                    </div>
+                                    <p className="text-[11px] text-slate-400">
+                                        লিংক সংরক্ষণ করলে স্ট্যাটাস স্বয়ংক্রিয়ভাবে "Verified" হয়ে যাবে।
+                                    </p>
+                                </div>
+
+                                <div className="flex items-center gap-2">
+                                    <button
+                                        type="submit"
+                                        disabled={savingProfile || !profileLinkInput.trim()}
+                                        className="flex-1 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-50 shadow-xs"
+                                    >
+                                        {savingProfile ? (
+                                            <Loader2 className="w-4 h-4 animate-spin" />
+                                        ) : (
+                                            <Check className="w-4 h-4" />
+                                        )}
+                                        <span>{profileModalStudent.profile_link ? 'আপডেট করুন' : 'সংরক্ষণ ও ভেরিফাই করুন'}</span>
+                                    </button>
+
+                                    {profileModalStudent.profile_link && (
+                                        <button
+                                            type="button"
+                                            onClick={handleUnlinkProfile}
+                                            disabled={savingProfile}
+                                            className="px-3.5 py-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-800 font-bold text-xs transition-colors cursor-pointer"
+                                            title="প্রোফাইল লিংক মুছে ফেলুন"
+                                        >
+                                            <Trash2 className="w-4 h-4" />
+                                        </button>
+                                    )}
+                                </div>
+                            </form>
                         </div>
                     </div>
                 </div>

@@ -302,6 +302,8 @@ Route::middleware('auth:sanctum')->group(function () {
             Route::get('courses/{courseId}', [AdminAccessKeyController::class, 'courseStudents']);
             Route::match(['get', 'post'], 'verify', [AdminAccessKeyController::class, 'verify']);
             Route::post('{enrollmentId}/regenerate', [AdminAccessKeyController::class, 'regenerate']);
+            Route::post('{enrollmentId}/link-profile', [AdminAccessKeyController::class, 'linkProfile']);
+            Route::delete('{enrollmentId}/unlink-profile', [AdminAccessKeyController::class, 'unlinkProfile']);
         });
 
         // User Management
