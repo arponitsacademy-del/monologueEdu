@@ -14,6 +14,24 @@ class Coupon extends Model
 {
     use HasFactory, SoftDeletes;
 
+    public static function booted(): void
+    {
+        if (\Illuminate\Support\Facades\Schema::hasTable('coupons')) {
+            try {
+                \Illuminate\Support\Facades\Schema::table('coupons', function (\Illuminate\Database\Schema\Blueprint $table) {
+                    if (!\Illuminate\Support\Facades\Schema::hasColumn('coupons', 'deleted_at')) {
+                        $table->softDeletes();
+                    }
+                    if (!\Illuminate\Support\Facades\Schema::hasColumn('coupons', 'usage_limit_per_user')) {
+                        $table->unsignedInteger('usage_limit_per_user')->default(1)->after('usage_limit');
+                    }
+                });
+            } catch (\Throwable $e) {
+                // Table or columns already modified
+            }
+        }
+    }
+
     public const TYPE_FIXED = 'fixed';
     public const TYPE_PERCENTAGE = 'percentage';
 
@@ -42,6 +60,14 @@ class Coupon extends Model
         'expiry_date',
         'is_active',
         'created_by',
+    ];
+
+    protected $attributes = [
+        'usage_limit_per_user' => 1,
+        'times_used' => 0,
+        'is_active' => true,
+        'scope_type' => 'all',
+        'user_restriction_type' => 'all',
     ];
 
     protected $casts = [
