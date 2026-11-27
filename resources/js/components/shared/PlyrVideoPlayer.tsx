@@ -37,6 +37,42 @@ export const extractVimeoId = (url?: string | null): string | null => {
 
 const QUALITY_STORAGE_KEY = 'novonex_video_quality';
 
+const REWIND_10_SVG = `
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" class="plyr__custom-seek-icon" width="20" height="20" fill="none" stroke="currentColor">
+    <path d="M 12 4.5 A 7.5 7.5 0 1 0 18.2 8.2" stroke-width="1.8" stroke-linecap="round" fill="none" />
+    <polygon points="12.5,1.5 7.5,4.5 12.5,7.5" fill="currentColor" stroke="none" />
+    <text x="12" y="14.6" text-anchor="middle" font-size="7.5" font-family="system-ui, -apple-system, sans-serif" font-weight="800" fill="currentColor" stroke="none" letter-spacing="-0.5px">10</text>
+</svg>
+<span class="plyr__sr-only">Rewind 10s</span>
+`.trim();
+
+const FORWARD_10_SVG = `
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" class="plyr__custom-seek-icon" width="20" height="20" fill="none" stroke="currentColor">
+    <path d="M 12 4.5 A 7.5 7.5 0 1 1 5.8 8.2" stroke-width="1.8" stroke-linecap="round" fill="none" />
+    <polygon points="11.5,1.5 16.5,4.5 11.5,7.5" fill="currentColor" stroke="none" />
+    <text x="12" y="14.6" text-anchor="middle" font-size="7.5" font-family="system-ui, -apple-system, sans-serif" font-weight="800" fill="currentColor" stroke="none" letter-spacing="-0.5px">10</text>
+</svg>
+<span class="plyr__sr-only">Forward 10s</span>
+`.trim();
+
+const applyCustomSeekIcons = (container?: HTMLElement | null) => {
+    if (!container) return;
+
+    const rewindBtn = container.querySelector('button[data-plyr="rewind"]');
+    if (rewindBtn && !rewindBtn.querySelector('.plyr__custom-seek-icon')) {
+        rewindBtn.innerHTML = REWIND_10_SVG;
+        rewindBtn.setAttribute('title', 'Rewind 10s');
+        rewindBtn.setAttribute('aria-label', 'Rewind 10s');
+    }
+
+    const forwardBtn = container.querySelector('button[data-plyr="fast-forward"]');
+    if (forwardBtn && !forwardBtn.querySelector('.plyr__custom-seek-icon')) {
+        forwardBtn.innerHTML = FORWARD_10_SVG;
+        forwardBtn.setAttribute('title', 'Forward 10s');
+        forwardBtn.setAttribute('aria-label', 'Forward 10s');
+    }
+};
+
 const QUALITY_OPTIONS = [
     { label: '1080p', detail: 'Full HD', value: '1080p', ytLevel: 'hd1080' },
     { label: '720p', detail: 'HD', value: '720p', ytLevel: 'hd720' },
@@ -184,9 +220,18 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
                 if (controls) {
                     setControlsEl(controls);
                 }
+                // Replace default arrow icons with circular 10s badges
+                applyCustomSeekIcons(containerRef.current);
+                setTimeout(() => applyCustomSeekIcons(containerRef.current), 50);
+                setTimeout(() => applyCustomSeekIcons(containerRef.current), 300);
+
                 // Apply saved quality without triggering player reload
                 const savedQuality = localStorage.getItem(QUALITY_STORAGE_KEY) || '720p';
                 applyQuality(savedQuality, player);
+            });
+
+            player.on('controlsshown', () => {
+                applyCustomSeekIcons(containerRef.current);
             });
 
             player.on('error', (event: any) => {
@@ -434,8 +479,46 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
                 controlsEl
             )}
 
+            {/* Custom SVG Symbol Overrides for Plyr Rewind & Fast-Forward (10s Circular Badge) */}
+            <svg xmlns="http://www.w3.org/2000/svg" style={{ display: 'none' }}>
+                <defs>
+                    <symbol id="plyr-rewind" viewBox="0 0 24 24">
+                        <path d="M 12 4.5 A 7.5 7.5 0 1 0 18.2 8.2" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" fill="none" />
+                        <polygon points="12.5,1.5 7.5,4.5 12.5,7.5" fill="currentColor" stroke="none" />
+                        <text x="12" y="14.6" textAnchor="middle" fontSize="7.5" fontFamily="system-ui, -apple-system, sans-serif" fontWeight="800" fill="currentColor" stroke="none" letterSpacing="-0.5px">10</text>
+                    </symbol>
+                    <symbol id="plyr-fast-forward" viewBox="0 0 24 24">
+                        <path d="M 12 4.5 A 7.5 7.5 0 1 1 5.8 8.2" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" fill="none" />
+                        <polygon points="11.5,1.5 16.5,4.5 11.5,7.5" fill="currentColor" stroke="none" />
+                        <text x="12" y="14.6" textAnchor="middle" fontSize="7.5" fontFamily="system-ui, -apple-system, sans-serif" fontWeight="800" fill="currentColor" stroke="none" letterSpacing="-0.5px">10</text>
+                    </symbol>
+                </defs>
+            </svg>
+
             {/* Optimized Plyr Theme & Bottom Control Anchoring */}
             <style>{`
+                /* Control Cluster: Rewind 10, Play/Pause, Forward 10 */
+                .plyr-protected-wrapper .plyr__control[data-plyr="rewind"] {
+                    order: 1 !important;
+                    margin-right: 2px !important;
+                }
+                .plyr-protected-wrapper .plyr__control[data-plyr="play"] {
+                    order: 2 !important;
+                    margin-right: 2px !important;
+                }
+                .plyr-protected-wrapper .plyr__control[data-plyr="fast-forward"] {
+                    order: 3 !important;
+                    margin-right: 6px !important;
+                }
+
+                .plyr-protected-wrapper .plyr__control[data-plyr="rewind"] svg,
+                .plyr-protected-wrapper .plyr__control[data-plyr="fast-forward"] svg,
+                .plyr-protected-wrapper .plyr__custom-seek-icon {
+                    width: 20px !important;
+                    height: 20px !important;
+                    display: block !important;
+                }
+
                 /* Ensure Fullscreen is at the extreme right */
                 .plyr-protected-wrapper .plyr__control[data-plyr="fullscreen"] {
                     order: 99 !important;
