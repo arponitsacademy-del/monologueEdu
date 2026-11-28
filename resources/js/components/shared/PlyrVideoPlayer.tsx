@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import Plyr from 'plyr';
 import 'plyr/dist/plyr.css';
-import { AlertCircle, Check, Sparkles, Play, Pause } from 'lucide-react';
+import { AlertCircle, Check, Sparkles, Play, Pause, RotateCcw, RotateCw } from 'lucide-react';
 import { useSettings } from '../../context/SettingsContext';
 import { useAuth } from '../../context/AuthContext';
 import { PlyrSettings } from '../../types';
@@ -180,6 +180,23 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
     const [controlsEl, setControlsEl] = useState<Element | null>(null);
     const [qualityOpen, setQualityOpen] = useState(false);
     const [qualityToast, setQualityToast] = useState<string | null>(null);
+
+    // Double-tap to seek refs & state (YouTube style)
+    const tapTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+    const lastTapInfoRef = useRef<{ time: number; x: number; y: number; side: 'left' | 'right' } | null>(null);
+    const [seekFeedback, setSeekFeedback] = useState<{
+        side: 'left' | 'right';
+        seconds: number;
+        key: number;
+    } | null>(null);
+    const seekFeedbackTimerRef = useRef<NodeJS.Timeout | null>(null);
+
+    useEffect(() => {
+        return () => {
+            if (tapTimeoutRef.current) clearTimeout(tapTimeoutRef.current);
+            if (seekFeedbackTimerRef.current) clearTimeout(seekFeedbackTimerRef.current);
+        };
+    }, []);
 
     // Lock screen orientation to landscape on mobile devices
     const lockLandscape = useCallback(async () => {
@@ -461,31 +478,116 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
         };
     }, [url, autoplay, youtubeId, vimeoId, lockLandscape, unlockOrientation]);
 
-    // Single click on video toggles Play/Pause or reveals controls if hidden
-    const handleVideoClick = useCallback(() => {
-        if (!playerInstanceRef.current) return;
-        const player = playerInstanceRef.current;
-        if (isPlaying && !controlsVisible) {
-            setControlsVisible(true);
-            try {
-                (player as any).toggleControls?.(true);
-            } catch (_) {}
-            return;
-        }
-        player.togglePlay();
-    }, [isPlaying, controlsVisible]);
+    // Handle single click / tap and double-tap seeking (-10s on left, +10s on right, YouTube style)
+    const handleOverlayClick = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
+        const rect = e.currentTarget.getBoundingClientRect();
+        const clickX = e.clientX - rect.left;
+        const clickY = e.clientY - rect.top;
+        const width = rect.width;
+        const now = Date.now();
 
-    // Double click on video toggles Fullscreen
-    const handleDoubleClick = useCallback(() => {
-        if (!playerInstanceRef.current) return;
-        const player = playerInstanceRef.current;
-        if (!player.fullscreen.active) {
-            lockLandscape();
-        } else {
-            unlockOrientation();
+        // Left 42% = Rewind 10s, Right 42% = Forward 10s, Center 16% = Fullscreen toggle
+        const isLeft = clickX < width * 0.42;
+        const isRight = clickX > width * 0.58;
+
+        const lastTap = lastTapInfoRef.current;
+        const isDoubleTap = Boolean(
+            lastTap &&
+            (now - lastTap.time) < 320 &&
+            Math.abs(clickX - lastTap.x) < 100 &&
+            Math.abs(clickY - lastTap.y) < 100
+        );
+
+        if (isDoubleTap) {
+            // Cancel pending single tap action so video playback does not stutter
+            if (tapTimeoutRef.current) {
+                clearTimeout(tapTimeoutRef.current);
+                tapTimeoutRef.current = null;
+            }
+
+            if (isLeft || isRight) {
+                const side: 'left' | 'right' = isLeft ? 'left' : 'right';
+                const player = playerInstanceRef.current;
+
+                if (player) {
+                    if (side === 'left') {
+                        if (typeof player.rewind === 'function') {
+                            player.rewind(10);
+                        } else {
+                            player.currentTime = Math.max(0, (player.currentTime || 0) - 10);
+                        }
+                    } else {
+                        if (typeof player.forward === 'function') {
+                            player.forward(10);
+                        } else {
+                            player.currentTime = Math.min(player.duration || Infinity, (player.currentTime || 0) + 10);
+                        }
+                    }
+                }
+
+                // Show animated ripple feedback pill with accumulated seconds if tapped rapidly
+                setSeekFeedback((prev) => {
+                    const nextSec = (prev && prev.side === side && (now - (lastTap?.time || 0)) < 650)
+                        ? prev.seconds + 10
+                        : 10;
+                    return {
+                        side,
+                        seconds: nextSec,
+                        key: now,
+                    };
+                });
+
+                if (seekFeedbackTimerRef.current) {
+                    clearTimeout(seekFeedbackTimerRef.current);
+                }
+                seekFeedbackTimerRef.current = setTimeout(() => {
+                    setSeekFeedback(null);
+                }, 750);
+
+                lastTapInfoRef.current = { time: now, x: clickX, y: clickY, side };
+                return;
+            } else {
+                // Double tap in the center toggles fullscreen
+                const player = playerInstanceRef.current;
+                if (player) {
+                    if (!player.fullscreen.active) {
+                        lockLandscape();
+                    } else {
+                        unlockOrientation();
+                    }
+                    player.fullscreen.toggle();
+                }
+                lastTapInfoRef.current = null;
+                return;
+            }
         }
-        player.fullscreen.toggle();
-    }, [lockLandscape, unlockOrientation]);
+
+        // Record first tap coordinates
+        lastTapInfoRef.current = { time: now, x: clickX, y: clickY, side: isLeft ? 'left' : 'right' };
+
+        // Delay single tap slightly to allow double-tap detection
+        if (tapTimeoutRef.current) {
+            clearTimeout(tapTimeoutRef.current);
+        }
+
+        tapTimeoutRef.current = setTimeout(() => {
+            tapTimeoutRef.current = null;
+            const player = playerInstanceRef.current;
+            if (!player) return;
+
+            // If video is playing and controls are auto-hidden, reveal controls on first tap
+            if (isPlaying && !controlsVisible) {
+                setControlsVisible(true);
+                try {
+                    (player as any).toggleControls?.(true);
+                } catch (_) {}
+                return;
+            }
+
+            // Otherwise toggle play/pause
+            player.togglePlay();
+        }, 280);
+    }, [isPlaying, controlsVisible, lockLandscape, unlockOrientation]);
 
     // Keydown shortcuts when container is focused or hovered
     const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -616,16 +718,44 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
                     </div>
                 )}
 
-                {/* Click interceptor overlay:
-                    Leaves bottom 40px-64px clear so clicks and drags on the progress bar and controls never get hijacked.
-                    Clicking video toggles play/pause, double clicking toggles fullscreen. */}
-                {(youtubeId || vimeoId) && (
+                {/* Video Tap & Click Interceptor Overlay with Double-Tap to Seek (Left -10s, Right +10s, YouTube style) */}
+                <div 
+                    onClick={handleOverlayClick}
+                    className="absolute inset-x-0 top-0 bottom-10 sm:bottom-16 z-[10] cursor-pointer select-none"
+                    title={title || 'Video Player'}
+                />
+
+                {/* Double Tap Seek Feedback - YouTube Style Ripple Arcs */}
+                {seekFeedback && seekFeedback.side === 'left' && (
                     <div 
-                        onClick={handleVideoClick}
-                        onDoubleClick={handleDoubleClick}
-                        className="absolute inset-x-0 top-0 bottom-10 sm:bottom-16 z-[10] cursor-pointer"
-                        title={title || 'Video Player'}
-                    />
+                        key={`rewind-${seekFeedback.key}`}
+                        className="absolute left-0 top-0 bottom-10 sm:bottom-16 w-[45%] z-[21] pointer-events-none flex items-center justify-center bg-sky-500/10 backdrop-blur-[1px] rounded-r-[120px] animate-seek-ripple"
+                    >
+                        <div className="flex flex-col items-center justify-center text-white drop-shadow-[0_2px_8px_rgba(0,0,0,0.8)] select-none">
+                            <div className="p-3 sm:p-3.5 rounded-full bg-slate-950/70 border border-white/20 mb-1.5 flex items-center justify-center shadow-xl">
+                                <RotateCcw className="w-7 h-7 sm:w-9 sm:h-9 text-white" />
+                            </div>
+                            <span className="text-xs sm:text-sm font-bold tracking-wider text-white bg-slate-950/80 px-3 py-0.5 rounded-full backdrop-blur-md border border-white/20 shadow-md">
+                                -{seekFeedback.seconds}s
+                            </span>
+                        </div>
+                    </div>
+                )}
+
+                {seekFeedback && seekFeedback.side === 'right' && (
+                    <div 
+                        key={`forward-${seekFeedback.key}`}
+                        className="absolute right-0 top-0 bottom-10 sm:bottom-16 w-[45%] z-[21] pointer-events-none flex items-center justify-center bg-sky-500/10 backdrop-blur-[1px] rounded-l-[120px] animate-seek-ripple"
+                    >
+                        <div className="flex flex-col items-center justify-center text-white drop-shadow-[0_2px_8px_rgba(0,0,0,0.8)] select-none">
+                            <div className="p-3 sm:p-3.5 rounded-full bg-slate-950/70 border border-white/20 mb-1.5 flex items-center justify-center shadow-xl">
+                                <RotateCw className="w-7 h-7 sm:w-9 sm:h-9 text-white" />
+                            </div>
+                            <span className="text-xs sm:text-sm font-bold tracking-wider text-white bg-slate-950/80 px-3 py-0.5 rounded-full backdrop-blur-md border border-white/20 shadow-md">
+                                +{seekFeedback.seconds}s
+                            </span>
+                        </div>
+                    </div>
                 )}
 
                 {/* Center Play/Pause Button (YouTube Style) */}
@@ -966,6 +1096,30 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
                 /* Suppress Plyr's default center play button in favor of our custom React Play/Pause toggle */
                 .plyr-protected-wrapper .plyr__control--overlaid {
                     display: none !important;
+                }
+
+                /* YouTube-style double tap seek ripple animation */
+                @keyframes seekRipple {
+                    0% {
+                        opacity: 0;
+                        transform: scale(0.92);
+                    }
+                    25% {
+                        opacity: 1;
+                        transform: scale(1);
+                    }
+                    70% {
+                        opacity: 1;
+                        transform: scale(1);
+                    }
+                    100% {
+                        opacity: 0;
+                        transform: scale(1.05);
+                    }
+                }
+
+                .animate-seek-ripple {
+                    animation: seekRipple 0.7s cubic-bezier(0.16, 1, 0.3, 1) forwards;
                 }
 
                 /* Control buttons styling */
