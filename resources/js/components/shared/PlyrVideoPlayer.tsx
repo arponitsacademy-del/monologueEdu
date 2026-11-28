@@ -182,8 +182,10 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
     const [qualityToast, setQualityToast] = useState<string | null>(null);
 
     // Double-tap to seek refs & state (YouTube style)
-    const tapTimeoutRef = useRef<NodeJS.Timeout | null>(null);
-    const lastTapInfoRef = useRef<{ time: number; x: number; y: number; side: 'left' | 'right' } | null>(null);
+    const singleTapTimerRef = useRef<NodeJS.Timeout | null>(null);
+    const lastTapRef = useRef<{ time: number; x: number; y: number; side: 'left' | 'right' } | null>(null);
+    const touchStartPosRef = useRef<{ x: number; y: number; time: number } | null>(null);
+    const isTouchActionRef = useRef<boolean>(false);
     const [seekFeedback, setSeekFeedback] = useState<{
         side: 'left' | 'right';
         seconds: number;
@@ -193,7 +195,7 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
 
     useEffect(() => {
         return () => {
-            if (tapTimeoutRef.current) clearTimeout(tapTimeoutRef.current);
+            if (singleTapTimerRef.current) clearTimeout(singleTapTimerRef.current);
             if (seekFeedbackTimerRef.current) clearTimeout(seekFeedbackTimerRef.current);
         };
     }, []);
@@ -341,6 +343,7 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
                     enabled: true,
                     fallback: true,
                     iosNative: false,
+                    container: '.plyr-protected-wrapper',
                 },
                 controls: [
                     'play-large',
@@ -478,31 +481,33 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
         };
     }, [url, autoplay, youtubeId, vimeoId, lockLandscape, unlockOrientation]);
 
-    // Handle single click / tap and double-tap seeking (-10s on left, +10s on right, YouTube style)
-    const handleOverlayClick = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
-        const rect = e.currentTarget.getBoundingClientRect();
-        const clickX = e.clientX - rect.left;
-        const clickY = e.clientY - rect.top;
-        const width = rect.width;
+    // Handle tap & double-tap seeking (-10s on left, +10s on right, YouTube style)
+    const processTap = useCallback((clientX: number, clientY: number, target: HTMLElement) => {
+        const rect = target.getBoundingClientRect();
+        const width = target.clientWidth || rect.width;
+
+        // Calculate local X in element coordinates
+        const x = clientX - rect.left;
+        const y = clientY - rect.top;
         const now = Date.now();
 
         // Left 42% = Rewind 10s, Right 42% = Forward 10s, Center 16% = Fullscreen toggle
-        const isLeft = clickX < width * 0.42;
-        const isRight = clickX > width * 0.58;
+        const isLeft = x < width * 0.42;
+        const isRight = x > width * 0.58;
 
-        const lastTap = lastTapInfoRef.current;
+        const lastTap = lastTapRef.current;
         const isDoubleTap = Boolean(
             lastTap &&
-            (now - lastTap.time) < 320 &&
-            Math.abs(clickX - lastTap.x) < 100 &&
-            Math.abs(clickY - lastTap.y) < 100
+            (now - lastTap.time) < 340 &&
+            Math.abs(x - lastTap.x) < 120 &&
+            Math.abs(y - lastTap.y) < 120
         );
 
         if (isDoubleTap) {
             // Cancel pending single tap action so video playback does not stutter
-            if (tapTimeoutRef.current) {
-                clearTimeout(tapTimeoutRef.current);
-                tapTimeoutRef.current = null;
+            if (singleTapTimerRef.current) {
+                clearTimeout(singleTapTimerRef.current);
+                singleTapTimerRef.current = null;
             }
 
             if (isLeft || isRight) {
@@ -544,7 +549,7 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
                     setSeekFeedback(null);
                 }, 750);
 
-                lastTapInfoRef.current = { time: now, x: clickX, y: clickY, side };
+                lastTapRef.current = { time: now, x, y, side };
                 return;
             } else {
                 // Double tap in the center toggles fullscreen
@@ -557,21 +562,21 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
                     }
                     player.fullscreen.toggle();
                 }
-                lastTapInfoRef.current = null;
+                lastTapRef.current = null;
                 return;
             }
         }
 
         // Record first tap coordinates
-        lastTapInfoRef.current = { time: now, x: clickX, y: clickY, side: isLeft ? 'left' : 'right' };
+        lastTapRef.current = { time: now, x, y, side: isLeft ? 'left' : 'right' };
 
         // Delay single tap slightly to allow double-tap detection
-        if (tapTimeoutRef.current) {
-            clearTimeout(tapTimeoutRef.current);
+        if (singleTapTimerRef.current) {
+            clearTimeout(singleTapTimerRef.current);
         }
 
-        tapTimeoutRef.current = setTimeout(() => {
-            tapTimeoutRef.current = null;
+        singleTapTimerRef.current = setTimeout(() => {
+            singleTapTimerRef.current = null;
             const player = playerInstanceRef.current;
             if (!player) return;
 
@@ -588,6 +593,39 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
             player.togglePlay();
         }, 280);
     }, [isPlaying, controlsVisible, lockLandscape, unlockOrientation]);
+
+    const handleTouchStart = useCallback((e: React.TouchEvent<HTMLDivElement>) => {
+        if (e.touches.length === 1) {
+            const touch = e.touches[0];
+            touchStartPosRef.current = { x: touch.clientX, y: touch.clientY, time: Date.now() };
+            isTouchActionRef.current = true;
+        }
+    }, []);
+
+    const handleTouchEnd = useCallback((e: React.TouchEvent<HTMLDivElement>) => {
+        if (touchStartPosRef.current && e.changedTouches.length === 1) {
+            const touch = e.changedTouches[0];
+            const dx = Math.abs(touch.clientX - touchStartPosRef.current.x);
+            const dy = Math.abs(touch.clientY - touchStartPosRef.current.y);
+            const dt = Date.now() - touchStartPosRef.current.time;
+
+            if (dx < 30 && dy < 30 && dt < 450) {
+                processTap(touch.clientX, touch.clientY, e.currentTarget);
+            }
+            touchStartPosRef.current = null;
+        }
+    }, [processTap]);
+
+    const handleClick = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
+        // If touched recently on mobile, skip duplicate synthetic click
+        if (isTouchActionRef.current) {
+            setTimeout(() => {
+                isTouchActionRef.current = false;
+            }, 500);
+            return;
+        }
+        processTap(e.clientX, e.clientY, e.currentTarget);
+    }, [processTap]);
 
     // Keydown shortcuts when container is focused or hovered
     const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -720,22 +758,24 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
 
                 {/* Video Tap & Click Interceptor Overlay with Double-Tap to Seek (Left -10s, Right +10s, YouTube style) */}
                 <div 
-                    onClick={handleOverlayClick}
-                    className="absolute inset-x-0 top-0 bottom-10 sm:bottom-16 z-[10] cursor-pointer select-none"
+                    onTouchStart={handleTouchStart}
+                    onTouchEnd={handleTouchEnd}
+                    onClick={handleClick}
+                    className="absolute inset-x-0 top-0 bottom-12 sm:bottom-16 z-[24] cursor-pointer select-none plyr-tap-overlay"
                     title={title || 'Video Player'}
                 />
 
-                {/* Double Tap Seek Feedback - YouTube Style Ripple Arcs */}
+                {/* Double Tap Seek Feedback - YouTube Style Ripple Arcs (Vertically centered level with play/pause button) */}
                 {seekFeedback && seekFeedback.side === 'left' && (
                     <div 
                         key={`rewind-${seekFeedback.key}`}
-                        className="absolute left-0 top-0 bottom-10 sm:bottom-16 w-[45%] z-[21] pointer-events-none flex items-center justify-center bg-sky-500/10 backdrop-blur-[1px] rounded-r-[120px] animate-seek-ripple"
+                        className="absolute left-0 inset-y-0 w-[45%] z-[26] pointer-events-none flex items-center justify-center bg-sky-500/10 backdrop-blur-[1px] rounded-r-[140px] animate-seek-ripple"
                     >
-                        <div className="flex flex-col items-center justify-center text-white drop-shadow-[0_2px_8px_rgba(0,0,0,0.8)] select-none">
-                            <div className="p-3 sm:p-3.5 rounded-full bg-slate-950/70 border border-white/20 mb-1.5 flex items-center justify-center shadow-xl">
-                                <RotateCcw className="w-7 h-7 sm:w-9 sm:h-9 text-white" />
+                        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 flex flex-col items-center justify-center text-white drop-shadow-[0_2px_8px_rgba(0,0,0,0.8)] select-none">
+                            <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-slate-950/80 border border-white/20 mb-1.5 flex items-center justify-center shadow-2xl backdrop-blur-md">
+                                <RotateCcw className="w-7 h-7 sm:w-8 sm:h-8 text-white" />
                             </div>
-                            <span className="text-xs sm:text-sm font-bold tracking-wider text-white bg-slate-950/80 px-3 py-0.5 rounded-full backdrop-blur-md border border-white/20 shadow-md">
+                            <span className="text-xs sm:text-sm font-bold tracking-wider text-white bg-slate-950/90 px-3 py-0.5 rounded-full backdrop-blur-md border border-white/20 shadow-lg">
                                 -{seekFeedback.seconds}s
                             </span>
                         </div>
@@ -745,13 +785,13 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
                 {seekFeedback && seekFeedback.side === 'right' && (
                     <div 
                         key={`forward-${seekFeedback.key}`}
-                        className="absolute right-0 top-0 bottom-10 sm:bottom-16 w-[45%] z-[21] pointer-events-none flex items-center justify-center bg-sky-500/10 backdrop-blur-[1px] rounded-l-[120px] animate-seek-ripple"
+                        className="absolute right-0 inset-y-0 w-[45%] z-[26] pointer-events-none flex items-center justify-center bg-sky-500/10 backdrop-blur-[1px] rounded-l-[140px] animate-seek-ripple"
                     >
-                        <div className="flex flex-col items-center justify-center text-white drop-shadow-[0_2px_8px_rgba(0,0,0,0.8)] select-none">
-                            <div className="p-3 sm:p-3.5 rounded-full bg-slate-950/70 border border-white/20 mb-1.5 flex items-center justify-center shadow-xl">
-                                <RotateCw className="w-7 h-7 sm:w-9 sm:h-9 text-white" />
+                        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 flex flex-col items-center justify-center text-white drop-shadow-[0_2px_8px_rgba(0,0,0,0.8)] select-none">
+                            <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-slate-950/80 border border-white/20 mb-1.5 flex items-center justify-center shadow-2xl backdrop-blur-md">
+                                <RotateCw className="w-7 h-7 sm:w-8 sm:h-8 text-white" />
                             </div>
-                            <span className="text-xs sm:text-sm font-bold tracking-wider text-white bg-slate-950/80 px-3 py-0.5 rounded-full backdrop-blur-md border border-white/20 shadow-md">
+                            <span className="text-xs sm:text-sm font-bold tracking-wider text-white bg-slate-950/90 px-3 py-0.5 rounded-full backdrop-blur-md border border-white/20 shadow-lg">
                                 +{seekFeedback.seconds}s
                             </span>
                         </div>
@@ -760,7 +800,7 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
 
                 {/* Center Play/Pause Button (YouTube Style) */}
                 <div 
-                    className={`absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-[22] transition-all duration-300 pointer-events-auto ${
+                    className={`absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-[28] transition-all duration-300 pointer-events-auto ${
                         !isPlaying || controlsVisible || isHovered 
                             ? 'opacity-100 scale-100' 
                             : 'opacity-0 scale-75 pointer-events-none'
@@ -935,9 +975,9 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
 
                 /* Fullscreen support on mobile & desktop */
                 .plyr-protected-wrapper.plyr-mobile-fullscreen-active,
-                .plyr--fullscreen-active.plyr-protected-wrapper,
+                .plyr-protected-wrapper.plyr--fullscreen-active,
                 .plyr-protected-wrapper:fullscreen,
-                .plyr--fullscreen-active {
+                .plyr-protected-wrapper:-webkit-full-screen {
                     position: fixed !important;
                     top: 0 !important;
                     left: 0 !important;
@@ -953,14 +993,38 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
                     overflow: hidden !important;
                 }
 
-                .plyr-protected-wrapper.plyr-mobile-fullscreen-active .plyr,
-                .plyr-protected-wrapper.plyr-mobile-fullscreen-active .plyr__video-wrapper,
-                .plyr-protected-wrapper.plyr-mobile-fullscreen-active .plyr__video-embed,
-                .plyr--fullscreen-active .plyr__video-wrapper,
-                .plyr--fullscreen-active .plyr__video-embed {
+                /* Plyr video embed must stay underneath our custom overlays */
+                .plyr-protected-wrapper .plyr,
+                .plyr-protected-wrapper .plyr--fullscreen-active,
+                .plyr-protected-wrapper .plyr__video-wrapper,
+                .plyr-protected-wrapper .plyr__video-embed {
+                    position: absolute !important;
+                    top: 0 !important;
+                    left: 0 !important;
+                    right: 0 !important;
+                    bottom: 0 !important;
                     width: 100% !important;
                     height: 100% !important;
                     max-height: none !important;
+                    z-index: 1 !important;
+                }
+
+                /* Custom Tap & Click Overlay must be active and above video in all view modes */
+                .plyr-protected-wrapper .plyr-tap-overlay {
+                    position: absolute !important;
+                    top: 0 !important;
+                    left: 0 !important;
+                    right: 0 !important;
+                    bottom: 44px !important;
+                    z-index: 24 !important;
+                    pointer-events: auto !important;
+                    cursor: pointer !important;
+                }
+
+                /* Controls bar inside Plyr must have high z-index to be clickable */
+                .plyr-protected-wrapper .plyr__controls {
+                    z-index: 35 !important;
+                    pointer-events: auto !important;
                 }
 
                 /* YouTube-style auto-rotation to landscape on mobile portrait when fullscreen */
@@ -981,18 +1045,24 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
                         max-height: none !important;
                     }
                     .plyr-protected-wrapper.plyr-mobile-fullscreen-active .plyr,
+                    .plyr-protected-wrapper.plyr-mobile-fullscreen-active .plyr--fullscreen-active,
                     .plyr-protected-wrapper.plyr-mobile-fullscreen-active .plyr__video-wrapper,
                     .plyr-protected-wrapper.plyr-mobile-fullscreen-active .plyr__video-embed {
                         position: absolute !important;
                         width: 100% !important;
                         height: 100% !important;
                         max-height: none !important;
-                    }
-                    .plyr-protected-wrapper.plyr-mobile-fullscreen-active .plyr--fullscreen-active {
-                        position: absolute !important;
-                        width: 100% !important;
-                        height: 100% !important;
+                        z-index: 1 !important;
                         transform: none !important;
+                    }
+                    .plyr-protected-wrapper.plyr-mobile-fullscreen-active .plyr-tap-overlay {
+                        position: absolute !important;
+                        top: 0 !important;
+                        left: 0 !important;
+                        right: 0 !important;
+                        bottom: 44px !important;
+                        z-index: 24 !important;
+                        pointer-events: auto !important;
                     }
                 }
 
