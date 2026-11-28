@@ -33,6 +33,7 @@ class Course extends Model
         'class_starts_at',
         'action_buttons',
         'enrolled_action_buttons',
+        'enable_discount_timer',
         'coupon_code',
         'coupon_discount_text',
         'discount_deadline',
@@ -52,6 +53,7 @@ class Course extends Model
         'enrolled_action_buttons' => 'array',
         'discount_deadline' => 'datetime',
         'is_featured' => 'boolean',
+        'enable_discount_timer' => 'boolean',
         'enable_manual_payment' => 'boolean',
         'enable_shurjopay' => 'boolean',
     ];
@@ -84,6 +86,9 @@ class Course extends Model
                     }
                     if (!Schema::hasColumn('courses', 'action_buttons')) {
                         $table->json('action_buttons')->nullable()->after('class_starts_at');
+                    }
+                    if (!Schema::hasColumn('courses', 'enable_discount_timer')) {
+                        $table->boolean('enable_discount_timer')->default(false)->after('action_buttons');
                     }
                     if (!Schema::hasColumn('courses', 'coupon_code')) {
                         $table->string('coupon_code', 100)->nullable()->after('action_buttons');

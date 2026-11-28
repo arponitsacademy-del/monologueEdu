@@ -81,6 +81,7 @@ export const AdminCourseEditPage: React.FC = () => {
     const [uploadingButtonFileId, setUploadingButtonFileId] = useState<string | null>(null);
 
     // Coupon, Countdown & How-to-Buy
+    const [enableDiscountTimer, setEnableDiscountTimer] = useState<boolean>(false);
     const [couponCode, setCouponCode] = useState<string>('');
     const [couponDiscountText, setCouponDiscountText] = useState<string>('');
     const [discountDeadline, setDiscountDeadline] = useState<string>('');
@@ -243,6 +244,7 @@ export const AdminCourseEditPage: React.FC = () => {
             if (c.enrolled_action_buttons && Array.isArray(c.enrolled_action_buttons) && c.enrolled_action_buttons.length > 0) {
                 setEnrolledButtons(c.enrolled_action_buttons);
             }
+            setEnableDiscountTimer(Boolean(c.enable_discount_timer));
             setCouponCode(c.coupon_code || '');
             setCouponDiscountText(c.coupon_discount_text || '');
             setDiscountDeadline(c.discount_deadline ? c.discount_deadline.substring(0, 16) : '');
@@ -284,6 +286,7 @@ export const AdminCourseEditPage: React.FC = () => {
                 class_starts_at: classStartsAt.trim() || null,
                 action_buttons: actionButtons.filter((b) => b.label.trim().length > 0 && b.url.trim().length > 0),
                 enrolled_action_buttons: enrolledButtons.filter((b) => b.label.trim().length > 0 && b.url.trim().length > 0),
+                enable_discount_timer: enableDiscountTimer,
                 coupon_code: couponCode.trim() ? couponCode.trim().toUpperCase() : null,
                 coupon_discount_text: couponDiscountText.trim() || null,
                 discount_deadline: discountDeadline.trim() || null,
@@ -627,85 +630,105 @@ export const AdminCourseEditPage: React.FC = () => {
                     </div>
 
                     {/* Coupon, Countdown & How to Buy Video (Matches user reference card) */}
+                    {/* Coupon, Countdown & Promotion Section */}
                     <div className="p-5 rounded-2xl bg-indigo-50/50 border border-indigo-200/80 space-y-4">
-                        <div className="flex items-center justify-between">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                             <div className="flex items-center gap-2">
                                 <Tag className="w-5 h-5 text-indigo-600" />
-                                <h3 className="text-sm font-bold text-slate-800">
-                                    কুপন অফার ও কাউন্টডাউন টাইমার (কোর্স কার্ড প্রমোশন)
-                                </h3>
+                                <div>
+                                    <h3 className="text-sm font-bold text-slate-800">
+                                        কুপন অফার ও কাউন্টডাউন টাইমার (কোর্স কার্ড প্রমোশন)
+                                    </h3>
+                                    <p className="text-xs text-slate-500">
+                                        কোর্স পেজের সাইডবারে কুপন ডিসকাউন্ট ও লাইভ টাইমার বক্স দেখানোর জন্য চালু করুন।
+                                    </p>
+                                </div>
                             </div>
-                            <span className="text-[11px] font-semibold text-indigo-700 bg-indigo-100/70 px-2.5 py-0.5 rounded-full">
-                                কোর্স সাইডবার প্রমোশন
-                            </span>
+                            <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                                <input
+                                    type="checkbox"
+                                    checked={enableDiscountTimer}
+                                    onChange={(e) => setEnableDiscountTimer(e.target.checked)}
+                                    className="sr-only peer"
+                                />
+                                <div className="w-11 h-6 bg-slate-300 peer-focus:outline-hidden rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-600"></div>
+                                <span className="ml-2.5 text-xs font-bold text-slate-700">
+                                    {enableDiscountTimer ? 'টাইমার সক্রিয় (ON)' : 'টাইমার বন্ধ (OFF)'}
+                                </span>
+                            </label>
                         </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                            <div>
-                                <label className="block text-xs font-bold text-slate-700 mb-1.5 flex items-center gap-1.5">
-                                    <Tag className="w-3.5 h-3.5 text-indigo-600" />
-                                    <span>কুপন কোড (Coupon Code)</span>
-                                </label>
-                                <input
-                                    type="text"
-                                    value={couponCode}
-                                    onChange={(e) => setCouponCode(e.target.value.toUpperCase())}
-                                    placeholder="যেমন: ACPPOWERPLAY500"
-                                    className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm font-mono font-bold uppercase focus:outline-hidden focus:ring-2 focus:ring-indigo-500"
-                                />
-                                <p className="text-[11px] text-slate-400 mt-1">
-                                    শিক্ষার্থীরা সাইডবার থেকে এই কোডে 'প্রয়োগ করো' ক্লিক করে সরাসরি ডিসকাউন্ট নিতে পারবে।
-                                </p>
-                            </div>
 
-                            <div>
-                                <label className="block text-xs font-bold text-slate-700 mb-1.5 flex items-center gap-1.5">
-                                    <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
-                                    <span>ছাড়ের লেখা (Discount Text)</span>
-                                </label>
-                                <input
-                                    type="text"
-                                    value={couponDiscountText}
-                                    onChange={(e) => setCouponDiscountText(e.target.value)}
-                                    placeholder="যেমন: ৳500 ছাড় (খালি রাখলে ছাড়ের পরিমাণ অটো দেখাবে)"
-                                    className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:outline-hidden focus:ring-2 focus:ring-indigo-500"
-                                />
-                                <p className="text-[11px] text-slate-400 mt-1">
-                                    কুপন কোডের পাশে ছাড়ের বিবরণ দেখাবে।
-                                </p>
-                            </div>
+                        {enableDiscountTimer && (
+                            <div className="pt-2 border-t border-indigo-100">
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                    <div>
+                                        <label className="block text-xs font-bold text-slate-700 mb-1.5 flex items-center gap-1.5">
+                                            <Tag className="w-3.5 h-3.5 text-indigo-600" />
+                                            <span>কুপন কোড (Coupon Code)</span>
+                                        </label>
+                                        <input
+                                            type="text"
+                                            value={couponCode}
+                                            onChange={(e) => setCouponCode(e.target.value.toUpperCase())}
+                                            placeholder="যেমন: ACPPOWERPLAY500"
+                                            className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm font-mono font-bold uppercase focus:outline-hidden focus:ring-2 focus:ring-indigo-500"
+                                        />
+                                        <p className="text-[11px] text-slate-400 mt-1">
+                                            শিক্ষার্থীরা সাইডবার থেকে এই কোডে 'প্রয়োগ করো' ক্লিক করে সরাসরি ডিসকাউন্ট নিতে পারবে।
+                                        </p>
+                                    </div>
 
-                            <div>
-                                <label className="block text-xs font-bold text-slate-700 mb-1.5 flex items-center gap-1.5">
-                                    <Clock className="w-3.5 h-3.5 text-indigo-600" />
-                                    <span>অফার শেষের তারিখ ও সময় (কাউন্টডাউন টাইমার)</span>
-                                </label>
-                                <input
-                                    type="datetime-local"
-                                    value={discountDeadline}
-                                    onChange={(e) => setDiscountDeadline(e.target.value)}
-                                    className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:outline-hidden focus:ring-2 focus:ring-indigo-500"
-                                />
-                                <p className="text-[11px] text-slate-400 mt-1">
-                                    দিন, ঘণ্টা, মিনিট ও সেকেন্ড এর লাইভ কাউন্টডাউন চলার জন্য শেষ সময় দিন।
-                                </p>
-                            </div>
+                                    <div>
+                                        <label className="block text-xs font-bold text-slate-700 mb-1.5 flex items-center gap-1.5">
+                                            <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
+                                            <span>ছাড়ের লেখা (Discount Text)</span>
+                                        </label>
+                                        <input
+                                            type="text"
+                                            value={couponDiscountText}
+                                            onChange={(e) => setCouponDiscountText(e.target.value)}
+                                            placeholder="যেমন: ৳২৪০০ ছাড় (খালি রাখলে ছাড়ের পরিমাণ অটো দেখাবে)"
+                                            className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:outline-hidden focus:ring-2 focus:ring-indigo-500"
+                                        />
+                                        <p className="text-[11px] text-slate-400 mt-1">
+                                            কুপন কোডের পাশে ছাড়ের বিবরণ দেখাবে (যেমন: ৳২৪০০ ছাড়)।
+                                        </p>
+                                    </div>
 
-                            <div>
-                                <label className="block text-xs font-bold text-slate-700 mb-1.5 flex items-center gap-1.5">
-                                    <PlayCircle className="w-3.5 h-3.5 text-indigo-600" />
-                                    <span>'কোর্সটি কীভাবে কিনবেন' ভিডিও লিংক</span>
-                                </label>
-                                <input
-                                    type="text"
-                                    value={howToBuyUrl}
-                                    onChange={(e) => setHowToBuyUrl(e.target.value)}
-                                    placeholder="যেমন: https://www.youtube.com/watch?v=..."
-                                    className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:outline-hidden focus:ring-2 focus:ring-indigo-500"
-                                />
-                                <p className="text-[11px] text-slate-400 mt-1">
-                                    বাটনে ক্লিক করলে ভিডিওটি পপআপে প্লে হবে।
-                                </p>
+                                    <div className="sm:col-span-2">
+                                        <label className="block text-xs font-bold text-slate-700 mb-1.5 flex items-center gap-1.5">
+                                            <Clock className="w-3.5 h-3.5 text-indigo-600" />
+                                            <span>অফার শেষের তারিখ ও সময় (কাউন্টডাউন টাইমার)</span>
+                                        </label>
+                                        <input
+                                            type="datetime-local"
+                                            value={discountDeadline}
+                                            onChange={(e) => setDiscountDeadline(e.target.value)}
+                                            className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:outline-hidden focus:ring-2 focus:ring-indigo-500"
+                                        />
+                                        <p className="text-[11px] text-slate-400 mt-1">
+                                            দিন, ঘণ্টা, মিনিট ও সেকেন্ড এর লাইভ কাউন্টডাউন চলার জন্য শেষ সময় দিন।
+                                        </p>
+                                    </div>
+                                </div>
                             </div>
+                        )}
+
+                        <div className="pt-2 border-t border-indigo-100">
+                            <label className="block text-xs font-bold text-slate-700 mb-1.5 flex items-center gap-1.5">
+                                <PlayCircle className="w-3.5 h-3.5 text-indigo-600" />
+                                <span>'কোর্সটি কীভাবে কিনবেন' ভিডিও লিংক</span>
+                            </label>
+                            <input
+                                type="text"
+                                value={howToBuyUrl}
+                                onChange={(e) => setHowToBuyUrl(e.target.value)}
+                                placeholder="যেমন: https://www.youtube.com/watch?v=..."
+                                className="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:outline-hidden focus:ring-2 focus:ring-indigo-500"
+                            />
+                            <p className="text-[11px] text-slate-400 mt-1">
+                                বাটনে ক্লিক করলে ভিডিওটি পপআপে প্লে হবে।
+                            </p>
                         </div>
                     </div>
 

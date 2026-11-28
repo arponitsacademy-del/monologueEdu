@@ -88,6 +88,7 @@ export interface Course {
         url: string;
         requires_access_key?: boolean;
     }[] | null;
+    enable_discount_timer?: boolean;
     coupon_code?: string | null;
     coupon_discount_text?: string | null;
     discount_deadline?: string | null;

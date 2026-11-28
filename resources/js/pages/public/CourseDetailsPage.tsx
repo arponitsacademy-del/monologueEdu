@@ -59,6 +59,8 @@ export const CourseDetailsPage: React.FC = () => {
     });
 
     useEffect(() => {
+        if (!course?.enable_discount_timer) return;
+
         const updateTimer = () => {
             if (course?.discount_deadline) {
                 const diff = new Date(course.discount_deadline).getTime() - new Date().getTime();
@@ -69,6 +71,9 @@ export const CourseDetailsPage: React.FC = () => {
                         minutes: Math.floor((diff / 1000 / 60) % 60),
                         seconds: Math.floor((diff / 1000) % 60),
                     });
+                    return;
+                } else {
+                    setTimeLeft({ days: 0, hours: 0, minutes: 0, seconds: 0 });
                     return;
                 }
             }
@@ -87,7 +92,7 @@ export const CourseDetailsPage: React.FC = () => {
         updateTimer();
         const interval = setInterval(updateTimer, 1000);
         return () => clearInterval(interval);
-    }, [course?.discount_deadline]);
+    }, [course?.enable_discount_timer, course?.discount_deadline]);
 
     useEffect(() => {
         const fetchCourse = async () => {
@@ -174,9 +179,10 @@ export const CourseDetailsPage: React.FC = () => {
         ? Number(course.sale_price)
         : (course.effective_price ?? Number(course.price));
     const hasDiscount = course.sale_price !== null && course.sale_price !== undefined && Number(course.sale_price) < Number(course.price);
-    const promoCoupon = course.coupon_code || 'ACPPOWERPLAY500';
+    const isTimerActive = Boolean(course.enable_discount_timer);
+    const promoCoupon = course.coupon_code || (isTimerActive ? 'ACPPOWERPLAY500' : '');
     const discountAmount = hasDiscount ? Math.round(Number(course.price) - Number(course.sale_price)) : 500;
-    const discountText = course.coupon_discount_text || `৳${discountAmount} ছাড়`;
+    const discountText = course.coupon_discount_text || (hasDiscount ? `৳${discountAmount} ছাড়` : '৳৫০০ ছাড়');
 
     const handleApplyCoupon = () => {
         if (navigator.clipboard) {
@@ -522,44 +528,46 @@ export const CourseDetailsPage: React.FC = () => {
                             </div>
 
                             {/* Coupon & Live Countdown Timer (Sky Blue & Amber Theme) */}
-                            <div className="border-[1.5px] border-dashed border-sky-300 bg-gradient-to-br from-sky-50/70 via-white to-amber-50/40 rounded-2xl p-3 sm:p-4 space-y-3">
-                                {/* Top Row: Coupon code, discount label, and Apply button */}
-                                <div className="flex items-center justify-between gap-2">
-                                    <div className="bg-white border border-sky-300 rounded-xl px-3 sm:px-4 py-1.5 font-mono font-black text-sky-600 text-xs sm:text-sm tracking-wide shadow-2xs truncate">
-                                        {promoCoupon}
+                            {isTimerActive && (
+                                <div className="border-[1.5px] border-dashed border-sky-400 bg-white rounded-2xl p-3 sm:p-4 space-y-3">
+                                    {/* Top Row: Coupon code, discount label, and Apply button */}
+                                    <div className="flex items-center justify-between gap-2">
+                                        <div className="bg-white border border-sky-300 rounded-xl px-3 sm:px-4 py-1.5 font-mono font-black text-sky-600 text-xs sm:text-sm tracking-wide shadow-2xs truncate max-w-[130px] sm:max-w-[160px]">
+                                            {promoCoupon}
+                                        </div>
+                                        <span className="text-sm sm:text-base font-black text-amber-600 whitespace-nowrap">
+                                            {discountText}
+                                        </span>
+                                        <button
+                                            type="button"
+                                            onClick={handleApplyCoupon}
+                                            className="bg-amber-500 hover:bg-amber-600 text-white px-3.5 sm:px-5 py-2 rounded-xl text-xs sm:text-sm font-black shadow-xs transition cursor-pointer whitespace-nowrap"
+                                        >
+                                            {copiedCoupon ? 'প্রয়োগ হয়েছে!' : 'প্রয়োগ করো'}
+                                        </button>
                                     </div>
-                                    <span className="text-xs sm:text-sm font-black text-amber-600 whitespace-nowrap">
-                                        {discountText}
-                                    </span>
-                                    <button
-                                        type="button"
-                                        onClick={handleApplyCoupon}
-                                        className="bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-white px-3.5 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-black shadow-xs transition cursor-pointer whitespace-nowrap"
-                                    >
-                                        {copiedCoupon ? 'প্রয়োগ হয়েছে!' : 'প্রয়োগ করো'}
-                                    </button>
-                                </div>
 
-                                {/* Bottom Row: 4 Countdown Pills */}
-                                <div className="grid grid-cols-4 gap-2 text-center">
-                                    <div className="bg-white rounded-xl shadow-2xs py-2 px-1 border border-sky-100 flex flex-col items-center justify-center">
-                                        <span className="text-base sm:text-lg font-black text-sky-600 leading-tight">{timeLeft.days}</span>
-                                        <span className="text-[10px] sm:text-[11px] font-bold text-amber-600">দিন</span>
-                                    </div>
-                                    <div className="bg-white rounded-xl shadow-2xs py-2 px-1 border border-sky-100 flex flex-col items-center justify-center">
-                                        <span className="text-base sm:text-lg font-black text-sky-600 leading-tight">{timeLeft.hours}</span>
-                                        <span className="text-[10px] sm:text-[11px] font-bold text-amber-600">ঘণ্টা</span>
-                                    </div>
-                                    <div className="bg-white rounded-xl shadow-2xs py-2 px-1 border border-sky-100 flex flex-col items-center justify-center">
-                                        <span className="text-base sm:text-lg font-black text-sky-600 leading-tight">{timeLeft.minutes}</span>
-                                        <span className="text-[10px] sm:text-[11px] font-bold text-amber-600">মিনিট</span>
-                                    </div>
-                                    <div className="bg-white rounded-xl shadow-2xs py-2 px-1 border border-sky-100 flex flex-col items-center justify-center">
-                                        <span className="text-base sm:text-lg font-black text-sky-600 leading-tight">{timeLeft.seconds}</span>
-                                        <span className="text-[10px] sm:text-[11px] font-bold text-amber-600">সেকেন্ড</span>
+                                    {/* Bottom Row: 4 Countdown Pills */}
+                                    <div className="grid grid-cols-4 gap-2 text-center">
+                                        <div className="bg-white rounded-xl shadow-2xs py-2 px-1 border border-sky-100 flex flex-col items-center justify-center">
+                                            <span className="text-base sm:text-lg font-black text-sky-600 leading-tight">{timeLeft.days}</span>
+                                            <span className="text-[10px] sm:text-[11px] font-bold text-amber-600">দিন</span>
+                                        </div>
+                                        <div className="bg-white rounded-xl shadow-2xs py-2 px-1 border border-sky-100 flex flex-col items-center justify-center">
+                                            <span className="text-base sm:text-lg font-black text-sky-600 leading-tight">{timeLeft.hours}</span>
+                                            <span className="text-[10px] sm:text-[11px] font-bold text-amber-600">ঘণ্টা</span>
+                                        </div>
+                                        <div className="bg-white rounded-xl shadow-2xs py-2 px-1 border border-sky-100 flex flex-col items-center justify-center">
+                                            <span className="text-base sm:text-lg font-black text-sky-600 leading-tight">{timeLeft.minutes}</span>
+                                            <span className="text-[10px] sm:text-[11px] font-bold text-amber-600">মিনিট</span>
+                                        </div>
+                                        <div className="bg-white rounded-xl shadow-2xs py-2 px-1 border border-sky-100 flex flex-col items-center justify-center">
+                                            <span className="text-base sm:text-lg font-black text-sky-600 leading-tight">{timeLeft.seconds}</span>
+                                            <span className="text-[10px] sm:text-[11px] font-bold text-amber-600">সেকেন্ড</span>
+                                        </div>
                                     </div>
                                 </div>
-                            </div>
+                            )}
 
                             {/* Centered Price Section (Sky Blue) */}
                             <div className="text-center py-1 flex items-baseline justify-center gap-3">
