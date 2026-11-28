@@ -258,6 +258,7 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
 
         try {
             const player = new Plyr(mediaElement as HTMLElement, {
+                ratio: '16:9',
                 controls: [
                     'play-large',
                     'rewind',
@@ -479,12 +480,12 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
                 {/* Top Shield Mask: Smoothly conceals YouTube native title & top controls with custom lesson title */}
                 {(youtubeId || vimeoId) && (
                     <div 
-                        className={`absolute top-0 left-0 right-0 h-16 z-[12] pointer-events-none bg-gradient-to-b from-black/95 via-black/45 to-transparent flex items-start px-4 pt-3 transition-opacity duration-300 ${
+                        className={`absolute top-0 left-0 right-0 h-10 sm:h-16 z-[12] pointer-events-none bg-gradient-to-b from-black/95 via-black/45 to-transparent flex items-start px-3 sm:px-4 pt-2 sm:pt-3 transition-opacity duration-300 ${
                             !isPlaying || isHovered ? 'opacity-100' : 'opacity-0'
                         }`}
                     >
                         {title && (
-                            <span className="text-xs font-semibold text-white/95 drop-shadow-md truncate max-w-[85%] tracking-wide">
+                            <span className="text-[11px] sm:text-xs font-semibold text-white/95 drop-shadow-md truncate max-w-[85%] tracking-wide">
                                 {title}
                             </span>
                         )}
@@ -494,7 +495,7 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
                 {/* Soft Bottom-Right Mask: Elegantly softens YouTube corner watermark during pause without ugly hard black boxes */}
                 {(youtubeId || vimeoId) && (
                     <div 
-                        className={`absolute bottom-0 right-0 w-36 h-16 z-[12] pointer-events-none bg-gradient-to-tl from-black/80 via-black/25 to-transparent transition-opacity duration-300 ${
+                        className={`absolute bottom-0 right-0 w-24 sm:w-36 h-10 sm:h-16 z-[12] pointer-events-none bg-gradient-to-tl from-black/80 via-black/25 to-transparent transition-opacity duration-300 ${
                             !isPlaying || isHovered ? 'opacity-100' : 'opacity-0'
                         }`}
                     />
@@ -509,13 +510,13 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
                 )}
 
                 {/* Click interceptor overlay:
-                    Leaves bottom 64px clear so clicks and drags on the progress bar and controls never get hijacked.
+                    Leaves bottom 40px-64px clear so clicks and drags on the progress bar and controls never get hijacked.
                     Clicking video toggles play/pause, double clicking toggles fullscreen. */}
                 {(youtubeId || vimeoId) && (
                     <div 
                         onClick={handleVideoClick}
                         onDoubleClick={handleDoubleClick}
-                        className="absolute inset-x-0 top-0 bottom-16 z-[10] cursor-pointer"
+                        className="absolute inset-x-0 top-0 bottom-10 sm:bottom-16 z-[10] cursor-pointer"
                         title={title || 'Video Player'}
                     />
                 )}
@@ -630,6 +631,62 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
 
             {/* Optimized Plyr Theme & Bottom Control Anchoring */}
             <style>{`
+                /* Responsive Base & Container */
+                .plyr-protected-wrapper {
+                    width: 100% !important;
+                    max-width: 100% !important;
+                    position: relative !important;
+                    aspect-ratio: 16 / 9 !important;
+                }
+
+                .plyr-protected-wrapper .plyr,
+                .plyr-protected-wrapper .plyr__video-wrapper {
+                    width: 100% !important;
+                    height: 100% !important;
+                    max-height: 100% !important;
+                    position: relative !important;
+                }
+
+                /* Ensure YouTube/Vimeo embed accurately scales and fills 100% of 16:9 container without double-aspect-ratio blowing up height */
+                .plyr-protected-wrapper .plyr__video-embed {
+                    width: 100% !important;
+                    height: 100% !important;
+                    padding-bottom: 0 !important;
+                    position: absolute !important;
+                    top: 0 !important;
+                    left: 0 !important;
+                    right: 0 !important;
+                    bottom: 0 !important;
+                }
+
+                .plyr-protected-wrapper .plyr__video-embed iframe {
+                    width: 100% !important;
+                    height: 100% !important;
+                    top: 0 !important;
+                    left: 0 !important;
+                    position: absolute !important;
+                    border: 0 !important;
+                    pointer-events: none !important;
+                }
+
+                /* Fullscreen support on mobile & desktop */
+                .plyr--fullscreen-active {
+                    position: fixed !important;
+                    top: 0 !important;
+                    left: 0 !important;
+                    right: 0 !important;
+                    bottom: 0 !important;
+                    width: 100vw !important;
+                    height: 100vh !important;
+                    z-index: 999999 !important;
+                    background: #000 !important;
+                }
+                .plyr--fullscreen-active .plyr__video-wrapper,
+                .plyr--fullscreen-active .plyr__video-embed {
+                    width: 100% !important;
+                    height: 100% !important;
+                }
+
                 /* Control Cluster firmly on the far left: Rewind 10s (left), Play/Pause (center), Forward 10s (right) */
                 .plyr-protected-wrapper .plyr__control[data-plyr="rewind"] {
                     order: -3 !important;
@@ -669,10 +726,6 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
                     touch-action: manipulation;
                     -webkit-tap-highlight-color: transparent;
                 }
-                /* Ensure YouTube/Vimeo iframe pointer events are strictly disabled */
-                .plyr-protected-wrapper .plyr__video-embed iframe {
-                    pointer-events: none !important;
-                }
 
                 /* Strictly suppress captions/subtitles across the player */
                 .plyr-protected-wrapper .plyr__captions,
@@ -683,12 +736,6 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
                     opacity: 0 !important;
                     visibility: hidden !important;
                     pointer-events: none !important;
-                }
-
-                .plyr-protected-wrapper .plyr {
-                    width: 100% !important;
-                    height: 100% !important;
-                    max-height: 100% !important;
                 }
 
                 /* Force Plyr control bar firmly to the BOTTOM of the video container */
@@ -717,7 +764,7 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
                 /* Progress bar container: stretches horizontally between buttons */
                 .plyr-protected-wrapper .plyr__controls .plyr__progress__container {
                     flex: 1 1 auto !important;
-                    min-width: 80px !important;
+                    min-width: 60px !important;
                     margin: 0 4px !important;
                     padding: 0 !important;
                 }
@@ -800,6 +847,99 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
                 .plyr-protected-wrapper .plyr__menu__container .plyr__control:hover {
                     background: rgba(255, 255, 255, 0.1) !important;
                     color: #ffffff !important;
+                }
+
+                /* ==============================================================
+                 * MOBILE RESPONSIVE OPTIMIZATIONS (< 640px)
+                 * ============================================================ */
+                @media (max-width: 640px) {
+                    /* Compact control bar on mobile screens */
+                    .plyr-protected-wrapper .plyr--video .plyr__controls {
+                        padding: 6px 8px 6px 8px !important;
+                        gap: 2px !important;
+                    }
+
+                    .plyr-protected-wrapper .plyr__control {
+                        padding: 4px 4px !important;
+                        min-width: 26px !important;
+                        height: 28px !important;
+                        border-radius: 6px !important;
+                    }
+
+                    .plyr-protected-wrapper .plyr__control[data-plyr="rewind"] {
+                        margin-right: 1px !important;
+                    }
+                    .plyr-protected-wrapper .plyr__control[data-plyr="play"] {
+                        margin-right: 1px !important;
+                    }
+                    .plyr-protected-wrapper .plyr__control[data-plyr="fast-forward"] {
+                        margin-right: 4px !important;
+                    }
+
+                    .plyr-protected-wrapper .plyr__control[data-plyr="rewind"] svg,
+                    .plyr-protected-wrapper .plyr__control[data-plyr="fast-forward"] svg,
+                    .plyr-protected-wrapper .plyr__custom-seek-icon {
+                        width: 16px !important;
+                        height: 16px !important;
+                    }
+
+                    .plyr-protected-wrapper .plyr__control svg {
+                        width: 16px !important;
+                        height: 16px !important;
+                    }
+
+                    .plyr-protected-wrapper .plyr__time {
+                        font-size: 10px !important;
+                        padding: 0 2px !important;
+                        letter-spacing: -0.02em !important;
+                    }
+
+                    /* Hide redundant duration text on mobile to keep progress bar wide */
+                    .plyr-protected-wrapper .plyr__time--duration {
+                        display: none !important;
+                    }
+
+                    /* Hide volume slider on mobile devices (phone volume hardware buttons used) */
+                    .plyr-protected-wrapper .plyr__volume input[type="range"] {
+                        display: none !important;
+                    }
+                    .plyr-protected-wrapper .plyr__volume {
+                        width: auto !important;
+                        max-width: 28px !important;
+                        min-width: 0 !important;
+                    }
+
+                    /* Hide PiP button on mobile to save critical space */
+                    .plyr-protected-wrapper .plyr__control[data-plyr="pip"] {
+                        display: none !important;
+                    }
+
+                    /* Compact Quality dropdown toggle button */
+                    .plyr-protected-wrapper .plyr__quality-container button {
+                        height: 24px !important;
+                        padding: 0 4px !important;
+                        font-size: 9px !important;
+                        border-radius: 5px !important;
+                    }
+
+                    /* Progress bar on mobile */
+                    .plyr-protected-wrapper .plyr__controls .plyr__progress__container {
+                        min-width: 45px !important;
+                        margin: 0 2px !important;
+                    }
+
+                    .plyr-protected-wrapper .plyr--full-ui input[type="range"] {
+                        height: 16px !important;
+                    }
+
+                    /* Center play button sizing on mobile */
+                    .plyr-protected-wrapper .plyr__control--overlaid {
+                        padding: 13px !important;
+                    }
+                    .plyr-protected-wrapper .plyr__control--overlaid svg {
+                        width: 20px !important;
+                        height: 20px !important;
+                    }
                 }
             `}</style>
         </div>
