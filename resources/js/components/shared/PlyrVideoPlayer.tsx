@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import Plyr from 'plyr';
 import 'plyr/dist/plyr.css';
-import { AlertCircle, Check, Sparkles } from 'lucide-react';
+import { AlertCircle, Check, Sparkles, Play, Pause } from 'lucide-react';
 import { useSettings } from '../../context/SettingsContext';
 import { useAuth } from '../../context/AuthContext';
 import { PlyrSettings } from '../../types';
@@ -175,9 +175,70 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
     const [hasError, setHasError] = useState<string | null>(null);
     const [isHovered, setIsHovered] = useState(false);
     const [isPlaying, setIsPlaying] = useState(false);
+    const [controlsVisible, setControlsVisible] = useState(true);
+    const [isFullscreen, setIsFullscreen] = useState(false);
     const [controlsEl, setControlsEl] = useState<Element | null>(null);
     const [qualityOpen, setQualityOpen] = useState(false);
     const [qualityToast, setQualityToast] = useState<string | null>(null);
+
+    // Lock screen orientation to landscape on mobile devices
+    const lockLandscape = useCallback(async () => {
+        try {
+            if (typeof window !== 'undefined' && window.innerWidth <= 900) {
+                const orientation = screen?.orientation as any;
+                if (orientation && typeof orientation.lock === 'function') {
+                    await orientation.lock('landscape');
+                }
+            }
+        } catch (_) {}
+    }, []);
+
+    // Unlock screen orientation back to normal device rotation
+    const unlockOrientation = useCallback(() => {
+        try {
+            if (typeof window !== 'undefined') {
+                const orientation = screen?.orientation as any;
+                if (orientation && typeof orientation.unlock === 'function') {
+                    orientation.unlock();
+                }
+            }
+        } catch (_) {}
+    }, []);
+
+    // Sync fullscreen state from browser events
+    useEffect(() => {
+        const handleFsChange = () => {
+            const fsEl = document.fullscreenElement || (document as any).webkitFullscreenElement;
+            const isFs = Boolean(
+                fsEl && containerRef.current && (containerRef.current.contains(fsEl) || fsEl.contains(containerRef.current))
+            );
+            setIsFullscreen(isFs);
+            if (!isFs) {
+                unlockOrientation();
+            } else {
+                lockLandscape();
+            }
+        };
+
+        document.addEventListener('fullscreenchange', handleFsChange);
+        document.addEventListener('webkitfullscreenchange', handleFsChange);
+        return () => {
+            document.removeEventListener('fullscreenchange', handleFsChange);
+            document.removeEventListener('webkitfullscreenchange', handleFsChange);
+        };
+    }, [lockLandscape, unlockOrientation]);
+
+    // Lock body scroll when mobile fullscreen is active
+    useEffect(() => {
+        if (isFullscreen) {
+            document.body.style.overflow = 'hidden';
+        } else {
+            document.body.style.overflow = '';
+        }
+        return () => {
+            document.body.style.overflow = '';
+        };
+    }, [isFullscreen]);
 
     const [currentQuality, setCurrentQuality] = useState<string>(() => {
         return localStorage.getItem(QUALITY_STORAGE_KEY) || '720p';
@@ -259,6 +320,11 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
         try {
             const player = new Plyr(mediaElement as HTMLElement, {
                 ratio: '16:9',
+                fullscreen: {
+                    enabled: true,
+                    fallback: true,
+                    iosNative: false,
+                },
                 controls: [
                     'play-large',
                     'rewind',
@@ -320,10 +386,27 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
                         player.captions.active = false;
                     }
                 } catch (_) {}
+
+                // Bind click on fullscreen button for direct user-activation orientation locking
+                const fsBtn = containerRef.current?.querySelector('button[data-plyr="fullscreen"]');
+                if (fsBtn) {
+                    fsBtn.addEventListener('click', () => {
+                        if (!player.fullscreen.active) {
+                            lockLandscape();
+                        } else {
+                            unlockOrientation();
+                        }
+                    });
+                }
             });
 
             player.on('controlsshown', () => {
+                setControlsVisible(true);
                 applyCustomSeekIcons(containerRef.current);
+            });
+
+            player.on('controlshidden', () => {
+                setControlsVisible(false);
             });
 
             player.on('playing', () => {
@@ -332,13 +415,25 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
 
             player.on('pause', () => {
                 setIsPlaying(false);
+                setControlsVisible(true);
             });
 
             player.on('ended', () => {
                 setIsPlaying(false);
+                setControlsVisible(true);
                 if (onEnded) {
                     onEnded();
                 }
+            });
+
+            player.on('enterfullscreen', () => {
+                setIsFullscreen(true);
+                lockLandscape();
+            });
+
+            player.on('exitfullscreen', () => {
+                setIsFullscreen(false);
+                unlockOrientation();
             });
 
             player.on('error', (event: any) => {
@@ -364,21 +459,33 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
             }
             setControlsEl(null);
         };
-    }, [url, autoplay, youtubeId, vimeoId]);
+    }, [url, autoplay, youtubeId, vimeoId, lockLandscape, unlockOrientation]);
 
-    // Single click on video toggles Play/Pause
+    // Single click on video toggles Play/Pause or reveals controls if hidden
     const handleVideoClick = useCallback(() => {
-        if (playerInstanceRef.current) {
-            playerInstanceRef.current.togglePlay();
+        if (!playerInstanceRef.current) return;
+        const player = playerInstanceRef.current;
+        if (isPlaying && !controlsVisible) {
+            setControlsVisible(true);
+            try {
+                (player as any).toggleControls?.(true);
+            } catch (_) {}
+            return;
         }
-    }, []);
+        player.togglePlay();
+    }, [isPlaying, controlsVisible]);
 
     // Double click on video toggles Fullscreen
     const handleDoubleClick = useCallback(() => {
-        if (playerInstanceRef.current) {
-            playerInstanceRef.current.fullscreen.toggle();
+        if (!playerInstanceRef.current) return;
+        const player = playerInstanceRef.current;
+        if (!player.fullscreen.active) {
+            lockLandscape();
+        } else {
+            unlockOrientation();
         }
-    }, []);
+        player.fullscreen.toggle();
+    }, [lockLandscape, unlockOrientation]);
 
     // Keydown shortcuts when container is focused or hovered
     const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -432,7 +539,7 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
             onKeyDown={handleKeyDown}
             onMouseEnter={() => setIsHovered(true)}
             onMouseLeave={() => setIsHovered(false)}
-            className={`relative w-full aspect-video bg-black overflow-hidden select-none outline-none plyr-protected-wrapper ${className}`}
+            className={`relative w-full aspect-video bg-black overflow-hidden select-none outline-none plyr-protected-wrapper ${isFullscreen ? 'plyr-mobile-fullscreen-active' : ''} ${className}`}
             onContextMenu={(e) => {
                 // Strictly block context menu so user cannot copy video URL or inspect frame
                 e.preventDefault();
@@ -481,7 +588,7 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
                 {(youtubeId || vimeoId) && (
                     <div 
                         className={`absolute top-0 left-0 right-0 h-10 sm:h-16 z-[12] pointer-events-none bg-gradient-to-b from-black/95 via-black/45 to-transparent flex items-start px-3 sm:px-4 pt-2 sm:pt-3 transition-opacity duration-300 ${
-                            !isPlaying || isHovered ? 'opacity-100' : 'opacity-0'
+                            !isPlaying || controlsVisible || isHovered ? 'opacity-100' : 'opacity-0'
                         }`}
                     >
                         {title && (
@@ -496,7 +603,7 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
                 {(youtubeId || vimeoId) && (
                     <div 
                         className={`absolute bottom-0 right-0 w-24 sm:w-36 h-10 sm:h-16 z-[12] pointer-events-none bg-gradient-to-tl from-black/80 via-black/25 to-transparent transition-opacity duration-300 ${
-                            !isPlaying || isHovered ? 'opacity-100' : 'opacity-0'
+                            !isPlaying || controlsVisible || isHovered ? 'opacity-100' : 'opacity-0'
                         }`}
                     />
                 )}
@@ -520,6 +627,33 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
                         title={title || 'Video Player'}
                     />
                 )}
+
+                {/* Center Play/Pause Button (YouTube Style) */}
+                <div 
+                    className={`absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-[22] transition-all duration-300 pointer-events-auto ${
+                        !isPlaying || controlsVisible || isHovered 
+                            ? 'opacity-100 scale-100' 
+                            : 'opacity-0 scale-75 pointer-events-none'
+                    }`}
+                >
+                    <button
+                        type="button"
+                        onClick={(e) => {
+                            e.stopPropagation();
+                            if (playerInstanceRef.current) {
+                                playerInstanceRef.current.togglePlay();
+                            }
+                        }}
+                        className="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-slate-950/75 hover:bg-sky-600 active:scale-90 text-white flex items-center justify-center backdrop-blur-md border border-white/25 shadow-2xl transition-all duration-200 cursor-pointer group"
+                        aria-label={isPlaying ? 'Pause' : 'Play'}
+                    >
+                        {isPlaying ? (
+                            <Pause className="w-8 h-8 sm:w-10 sm:h-10 text-white fill-white transition-transform group-hover:scale-110" />
+                        ) : (
+                            <Play className="w-8 h-8 sm:w-10 sm:h-10 text-white fill-white ml-1 transition-transform group-hover:scale-110" />
+                        )}
+                    </button>
+                </div>
 
                 {/* Dynamic Floating Watermark ("douraite thakbe" anti-screen recording deterrent) - Pure Text, No Background, No Icon */}
                 {isWatermarkActive && watermarkDisplayString && (
@@ -670,6 +804,9 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
                 }
 
                 /* Fullscreen support on mobile & desktop */
+                .plyr-protected-wrapper.plyr-mobile-fullscreen-active,
+                .plyr--fullscreen-active.plyr-protected-wrapper,
+                .plyr-protected-wrapper:fullscreen,
                 .plyr--fullscreen-active {
                     position: fixed !important;
                     top: 0 !important;
@@ -678,13 +815,55 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
                     bottom: 0 !important;
                     width: 100vw !important;
                     height: 100vh !important;
-                    z-index: 999999 !important;
+                    z-index: 9999999 !important;
                     background: #000 !important;
+                    aspect-ratio: unset !important;
+                    max-width: none !important;
+                    max-height: none !important;
+                    overflow: hidden !important;
                 }
+
+                .plyr-protected-wrapper.plyr-mobile-fullscreen-active .plyr,
+                .plyr-protected-wrapper.plyr-mobile-fullscreen-active .plyr__video-wrapper,
+                .plyr-protected-wrapper.plyr-mobile-fullscreen-active .plyr__video-embed,
                 .plyr--fullscreen-active .plyr__video-wrapper,
                 .plyr--fullscreen-active .plyr__video-embed {
                     width: 100% !important;
                     height: 100% !important;
+                    max-height: none !important;
+                }
+
+                /* YouTube-style auto-rotation to landscape on mobile portrait when fullscreen */
+                @media (max-width: 900px) and (orientation: portrait) {
+                    .plyr-protected-wrapper.plyr-mobile-fullscreen-active {
+                        position: fixed !important;
+                        top: 0 !important;
+                        left: 0 !important;
+                        width: 100vh !important;
+                        height: 100vw !important;
+                        transform: rotate(90deg) translateY(-100%) !important;
+                        transform-origin: top left !important;
+                        z-index: 9999999 !important;
+                        background: #000 !important;
+                        overflow: hidden !important;
+                        aspect-ratio: unset !important;
+                        max-width: none !important;
+                        max-height: none !important;
+                    }
+                    .plyr-protected-wrapper.plyr-mobile-fullscreen-active .plyr,
+                    .plyr-protected-wrapper.plyr-mobile-fullscreen-active .plyr__video-wrapper,
+                    .plyr-protected-wrapper.plyr-mobile-fullscreen-active .plyr__video-embed {
+                        position: absolute !important;
+                        width: 100% !important;
+                        height: 100% !important;
+                        max-height: none !important;
+                    }
+                    .plyr-protected-wrapper.plyr-mobile-fullscreen-active .plyr--fullscreen-active {
+                        position: absolute !important;
+                        width: 100% !important;
+                        height: 100% !important;
+                        transform: none !important;
+                    }
                 }
 
                 /* Control Cluster firmly on the far left: Rewind 10s (left), Play/Pause (center), Forward 10s (right) */
@@ -784,21 +963,9 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
                     transform: scale(1.3) !important;
                 }
 
-                /* Center large play button */
+                /* Suppress Plyr's default center play button in favor of our custom React Play/Pause toggle */
                 .plyr-protected-wrapper .plyr__control--overlaid {
-                    background: rgba(2, 132, 199, 0.95) !important;
-                    backdrop-filter: blur(8px) !important;
-                    box-shadow: 0 10px 25px -5px rgba(2, 132, 199, 0.5) !important;
-                    border-radius: 9999px !important;
-                    padding: 18px !important;
-                    z-index: 20 !important;
-                    pointer-events: auto !important;
-                    transition: transform 0.2s cubic-bezier(0.4, 0, 0.2, 1), background-color 0.2s ease !important;
-                }
-
-                .plyr-protected-wrapper .plyr__control--overlaid:hover {
-                    background: #0284c7 !important;
-                    transform: translate(-50%, -50%) scale(1.1) !important;
+                    display: none !important;
                 }
 
                 /* Control buttons styling */
@@ -932,14 +1099,7 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
                         height: 16px !important;
                     }
 
-                    /* Center play button sizing on mobile */
-                    .plyr-protected-wrapper .plyr__control--overlaid {
-                        padding: 13px !important;
-                    }
-                    .plyr-protected-wrapper .plyr__control--overlaid svg {
-                        width: 20px !important;
-                        height: 20px !important;
-                    }
+
                 }
             `}</style>
         </div>
