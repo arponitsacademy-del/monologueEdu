@@ -55,6 +55,8 @@ export const extractVimeoId = (url?: string | null): string | null => {
 };
 
 const QUALITY_STORAGE_KEY = 'novonex_video_quality';
+const SPEED_STORAGE_KEY = 'novonex_video_speed';
+const SPEED_OPTIONS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
 
 const REWIND_10_SVG = `
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" class="plyr__custom-seek-icon" width="20" height="20" fill="none" stroke="currentColor">
@@ -171,6 +173,14 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
     const containerRef = useRef<HTMLDivElement>(null);
     const playerInstanceRef = useRef<Plyr | null>(null);
     const qualityMenuRef = useRef<HTMLDivElement>(null);
+    const desiredSpeedRef = useRef<number>((() => {
+        try {
+            const saved = parseFloat(localStorage.getItem(SPEED_STORAGE_KEY) || '');
+            return SPEED_OPTIONS.includes(saved) ? saved : 1;
+        } catch (_) {
+            return 1;
+        }
+    })());
 
     const [hasError, setHasError] = useState<string | null>(null);
     const [isHovered, setIsHovered] = useState(false);
@@ -360,7 +370,7 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
                     'fullscreen',
                 ],
                 settings: ['speed'],
-                speed: { selected: 1, options: [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2] },
+                speed: { selected: desiredSpeedRef.current, options: SPEED_OPTIONS },
                 seekTime: 10,
                 autoplay: autoplay,
                 invertTime: false,
@@ -400,6 +410,111 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
                 const savedQuality = localStorage.getItem(QUALITY_STORAGE_KEY) || '720p';
                 applyQuality(savedQuality, player);
 
+                // Sync & enforce saved playback speed
+                const syncSpeedMenuIfEmpty = () => {
+                    const pAny = player as any;
+                    const speedPanel = pAny.elements?.settings?.panels?.speed;
+                    const speedBtn = pAny.elements?.settings?.buttons?.speed;
+                    const menuWrapper = pAny.elements?.settings?.menu;
+                    const list = speedPanel?.querySelector('[role="menu"]');
+
+                    if (pAny.isYouTube && pAny.embed && typeof pAny.embed.getAvailablePlaybackRates === 'function') {
+                        try {
+                            const ytRates: number[] = pAny.embed.getAvailablePlaybackRates() || [];
+                            const validRates = ytRates.filter((r) => SPEED_OPTIONS.includes(r));
+                            if (validRates.length > 1) {
+                                pAny.options.speed = validRates;
+                            }
+                        } catch (_) {}
+                    }
+
+                    // Ensure Speed options are rendered if Plyr hid them because YouTube delayed rate reporting
+                    if (list && list.children.length === 0 && (pAny.options?.speed?.length || 0) <= 1) {
+                        pAny.options.speed = [...SPEED_OPTIONS];
+                        SPEED_OPTIONS.forEach((spd) => {
+                            const btn = document.createElement('button');
+                            btn.type = 'button';
+                            btn.className = 'plyr__control';
+                            btn.setAttribute('role', 'menuitemradio');
+                            btn.setAttribute('data-plyr', 'speed');
+                            btn.setAttribute('value', String(spd));
+                            btn.setAttribute('aria-checked', String(spd === desiredSpeedRef.current));
+                            const span = document.createElement('span');
+                            span.textContent = spd === 1 ? 'Normal' : `${spd}\u00d7`;
+                            btn.appendChild(span);
+                            btn.addEventListener('click', (ev) => {
+                                ev.preventDefault();
+                                ev.stopPropagation();
+                                desiredSpeedRef.current = spd;
+                                try {
+                                    localStorage.setItem(SPEED_STORAGE_KEY, String(spd));
+                                } catch (_) {}
+                                Array.from(list.querySelectorAll('[role="menuitemradio"]')).forEach((n) => {
+                                    n.setAttribute('aria-checked', n === btn ? 'true' : 'false');
+                                });
+                                player.speed = spd;
+                                if (pAny.embed?.setPlaybackRate) {
+                                    try { pAny.embed.setPlaybackRate(spd); } catch (_) {}
+                                }
+                                const labelEl = speedBtn?.querySelector('.plyr__menu__value');
+                                if (labelEl) labelEl.innerHTML = spd === 1 ? 'Normal' : `${spd}&times;`;
+                                const homePanel = pAny.elements?.settings?.panels?.home;
+                                if (homePanel) {
+                                    speedPanel.setAttribute('hidden', '');
+                                    homePanel.removeAttribute('hidden');
+                                }
+                            });
+                            list.appendChild(btn);
+                        });
+                        if (speedBtn) speedBtn.removeAttribute('hidden');
+                        if (menuWrapper) menuWrapper.removeAttribute('hidden');
+                    }
+                };
+
+                syncSpeedMenuIfEmpty();
+
+                const applyDesiredSpeed = () => {
+                    const targetSpeed = desiredSpeedRef.current;
+                    if (!SPEED_OPTIONS.includes(targetSpeed)) return;
+                    const pAny = player as any;
+                    if (Math.abs((player.speed || 1) - targetSpeed) > 0.01) {
+                        player.speed = targetSpeed;
+                        if (pAny.embed && typeof pAny.embed.setPlaybackRate === 'function') {
+                            try { pAny.embed.setPlaybackRate(targetSpeed); } catch (_) {}
+                        }
+                    }
+                };
+
+                applyDesiredSpeed();
+
+                // Listen for clicks inside Plyr's speed menu so intended speed is captured reliably
+                const speedPanelEl = (player as any).elements?.settings?.panels?.speed;
+                if (speedPanelEl) {
+                    speedPanelEl.addEventListener('click', (ev: Event) => {
+                        const target = (ev.target as HTMLElement)?.closest?.('button[data-plyr="speed"]') as HTMLButtonElement | null;
+                        if (!target) return;
+                        const val = parseFloat(target.value);
+                        if (SPEED_OPTIONS.includes(val)) {
+                            desiredSpeedRef.current = val;
+                            try {
+                                localStorage.setItem(SPEED_STORAGE_KEY, String(val));
+                            } catch (_) {}
+                            const pAny = player as any;
+                            if (pAny.embed && typeof pAny.embed.setPlaybackRate === 'function') {
+                                try { pAny.embed.setPlaybackRate(val); } catch (_) {}
+                            }
+                        }
+                    });
+                }
+
+                // Close quality dropdown if Plyr settings menu button is clicked
+                const settingsBtn = containerRef.current?.querySelector('button[data-plyr="settings"]');
+                if (settingsBtn) {
+                    settingsBtn.addEventListener('click', () => {
+                        setQualityOpen(false);
+                    });
+                }
+
                 // Ensure closed captions / subtitles are permanently disabled
                 try {
                     if (player.captions) {
@@ -431,6 +546,36 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
 
             player.on('playing', () => {
                 setIsPlaying(true);
+                // Re-apply user speed if YouTube reset playbackRate to 1x on play start
+                const targetSpeed = desiredSpeedRef.current;
+                const pAny = player as any;
+                if (pAny.isYouTube && pAny.embed && typeof pAny.embed.getAvailablePlaybackRates === 'function') {
+                    try {
+                        const ytRates: number[] = pAny.embed.getAvailablePlaybackRates() || [];
+                        const validRates = ytRates.filter((r) => SPEED_OPTIONS.includes(r));
+                        if (validRates.length > 1 && pAny.elements?.settings?.buttons?.speed?.hidden) {
+                            pAny.options.speed = validRates;
+                            pAny.elements.settings.buttons.speed.removeAttribute('hidden');
+                            pAny.elements.settings.menu?.removeAttribute('hidden');
+                        }
+                    } catch (_) {}
+                }
+                if (SPEED_OPTIONS.includes(targetSpeed) && Math.abs((player.speed || 1) - targetSpeed) > 0.01) {
+                    player.speed = targetSpeed;
+                    if (pAny.embed && typeof pAny.embed.setPlaybackRate === 'function') {
+                        try { pAny.embed.setPlaybackRate(targetSpeed); } catch (_) {}
+                    }
+                }
+            });
+
+            player.on('ratechange', () => {
+                const currentSpeed = Number(player.speed);
+                if (SPEED_OPTIONS.includes(currentSpeed)) {
+                    desiredSpeedRef.current = currentSpeed;
+                    try {
+                        localStorage.setItem(SPEED_STORAGE_KEY, String(currentSpeed));
+                    } catch (_) {}
+                }
             });
 
             player.on('pause', () => {
@@ -483,6 +628,19 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
 
     // Handle tap & double-tap seeking (-10s on left, +10s on right, YouTube style)
     const processTap = useCallback((clientX: number, clientY: number, target: HTMLElement) => {
+        // If Settings or Quality menu is open, dismiss it cleanly instead of toggling play/pause
+        const openPlyrMenu = containerRef.current?.querySelector('.plyr--menu-open');
+        if (openPlyrMenu || qualityOpen) {
+            if (qualityOpen) setQualityOpen(false);
+            if (openPlyrMenu) {
+                const settingsBtn = openPlyrMenu.querySelector('button[data-plyr="settings"]') as HTMLButtonElement | null;
+                if (settingsBtn && settingsBtn.getAttribute('aria-expanded') === 'true') {
+                    settingsBtn.click();
+                }
+            }
+            return;
+        }
+
         const rect = target.getBoundingClientRect();
         const width = target.clientWidth || rect.width;
 
@@ -592,7 +750,7 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
             // Otherwise toggle play/pause
             player.togglePlay();
         }, 280);
-    }, [isPlaying, controlsVisible, lockLandscape, unlockOrientation]);
+    }, [isPlaying, controlsVisible, qualityOpen, lockLandscape, unlockOrientation]);
 
     const handleTouchStart = useCallback((e: React.TouchEvent<HTMLDivElement>) => {
         if (e.touches.length === 1) {
@@ -867,6 +1025,13 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
                         type="button"
                         onClick={(e) => {
                             e.stopPropagation();
+                            const openPlyrMenu = containerRef.current?.querySelector('.plyr--menu-open');
+                            if (openPlyrMenu) {
+                                const settingsBtn = openPlyrMenu.querySelector('button[data-plyr="settings"]') as HTMLButtonElement | null;
+                                if (settingsBtn && settingsBtn.getAttribute('aria-expanded') === 'true') {
+                                    settingsBtn.click();
+                                }
+                            }
                             setQualityOpen((prev) => !prev);
                         }}
                         className="plyr__control !h-7 !px-2.5 !py-0.5 !rounded-md !bg-white/10 hover:!bg-sky-600 !text-white !font-bold !text-[11px] flex items-center gap-1 transition-all border border-white/10"
@@ -880,7 +1045,7 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
 
                     {qualityOpen && (
                         <div 
-                            className="absolute bottom-full right-0 mb-3 w-44 bg-slate-900/98 backdrop-blur-xl border border-slate-700/80 rounded-xl shadow-2xl overflow-hidden py-1.5 z-50 text-xs font-semibold text-slate-200"
+                            className="absolute bottom-full right-0 mb-3 w-44 max-h-40 sm:max-h-60 overflow-y-auto bg-slate-900/98 backdrop-blur-xl border border-slate-700/80 rounded-xl shadow-2xl py-1.5 z-50 text-xs font-semibold text-slate-200"
                             onClick={(e) => e.stopPropagation()}
                         >
                             <div className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400 border-b border-slate-800 flex items-center justify-between">
@@ -993,11 +1158,24 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
                     overflow: hidden !important;
                 }
 
-                /* Plyr video embed must stay underneath our custom overlays */
+                /* Do NOT create a z-index stacking context on .plyr itself so .plyr__controls & menus sit above tap/center overlays */
                 .plyr-protected-wrapper .plyr,
-                .plyr-protected-wrapper .plyr--fullscreen-active,
+                .plyr-protected-wrapper .plyr--fullscreen-active {
+                    position: absolute !important;
+                    top: 0 !important;
+                    left: 0 !important;
+                    right: 0 !important;
+                    bottom: 0 !important;
+                    width: 100% !important;
+                    height: 100% !important;
+                    max-height: none !important;
+                    z-index: auto !important;
+                }
+
+                /* Plyr video embed & poster stay underneath custom overlays */
                 .plyr-protected-wrapper .plyr__video-wrapper,
-                .plyr-protected-wrapper .plyr__video-embed {
+                .plyr-protected-wrapper .plyr__video-embed,
+                .plyr-protected-wrapper .plyr__poster {
                     position: absolute !important;
                     top: 0 !important;
                     left: 0 !important;
@@ -1021,7 +1199,7 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
                     cursor: pointer !important;
                 }
 
-                /* Controls bar inside Plyr must have high z-index to be clickable */
+                /* Controls bar inside Plyr must sit above tap overlay & center play/pause button */
                 .plyr-protected-wrapper .plyr__controls {
                     z-index: 35 !important;
                     pointer-events: auto !important;
@@ -1045,7 +1223,14 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
                         max-height: none !important;
                     }
                     .plyr-protected-wrapper.plyr-mobile-fullscreen-active .plyr,
-                    .plyr-protected-wrapper.plyr-mobile-fullscreen-active .plyr--fullscreen-active,
+                    .plyr-protected-wrapper.plyr-mobile-fullscreen-active .plyr--fullscreen-active {
+                        position: absolute !important;
+                        width: 100% !important;
+                        height: 100% !important;
+                        max-height: none !important;
+                        z-index: auto !important;
+                        transform: none !important;
+                    }
                     .plyr-protected-wrapper.plyr-mobile-fullscreen-active .plyr__video-wrapper,
                     .plyr-protected-wrapper.plyr-mobile-fullscreen-active .plyr__video-embed {
                         position: absolute !important;
@@ -1096,6 +1281,7 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
 
                 .plyr-protected-wrapper .plyr__quality-container {
                     order: 50 !important;
+                    z-index: 45 !important;
                 }
 
                 /* Mobile tap and touch responsiveness */
@@ -1123,7 +1309,7 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
                     bottom: 0 !important;
                     left: 0 !important;
                     right: 0 !important;
-                    z-index: 25 !important;
+                    z-index: 35 !important;
                     display: flex !important;
                     align-items: center !important;
                     gap: 6px !important;
@@ -1133,11 +1319,17 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
                     transition: opacity 0.3s cubic-bezier(0.4, 0, 0.2, 1), transform 0.3s cubic-bezier(0.4, 0, 0.2, 1) !important;
                 }
 
-                /* Smooth auto-hide when video is playing */
-                .plyr-protected-wrapper .plyr--video.plyr--hide-controls .plyr__controls {
+                /* Smooth auto-hide when video is playing (never hide while settings menu is open) */
+                .plyr-protected-wrapper .plyr--video.plyr--hide-controls:not(.plyr--menu-open) .plyr__controls {
                     opacity: 0 !important;
                     pointer-events: none !important;
                     transform: translateY(100%) !important;
+                }
+
+                .plyr-protected-wrapper .plyr--video.plyr--menu-open .plyr__controls {
+                    opacity: 1 !important;
+                    pointer-events: auto !important;
+                    transform: translateY(0) !important;
                 }
 
                 /* Progress bar container: stretches horizontally between buttons */
@@ -1220,23 +1412,70 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
 
                 /* Settings popup menu with glassmorphism */
                 .plyr-protected-wrapper .plyr__menu__container {
-                    background: rgba(15, 23, 42, 0.96) !important;
-                    border: 1px solid rgba(51, 65, 85, 0.6) !important;
+                    background: rgba(15, 23, 42, 0.98) !important;
+                    border: 1px solid rgba(51, 65, 85, 0.75) !important;
                     border-radius: 12px !important;
-                    box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.5) !important;
+                    box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.6) !important;
                     backdrop-filter: blur(12px) !important;
                     color: #f8fafc !important;
                     padding: 6px !important;
+                    z-index: 50 !important;
+                    max-height: 240px !important;
+                    overflow-y: auto !important;
+                    overflow-x: hidden !important;
+                    overscroll-behavior: contain !important;
+                    pointer-events: auto !important;
+                }
+
+                .plyr-protected-wrapper .plyr__menu__container::after {
+                    border-top-color: rgba(15, 23, 42, 0.98) !important;
                 }
 
                 .plyr-protected-wrapper .plyr__menu__container .plyr__control {
                     border-radius: 8px !important;
-                    color: #cbd5e1 !important;
+                    color: #e2e8f0 !important;
                     font-size: 13px !important;
+                    height: auto !important;
+                    min-height: 32px !important;
+                    min-width: 0 !important;
+                    width: 100% !important;
+                    padding: 6px 12px !important;
+                    justify-content: flex-start !important;
+                }
+
+                .plyr-protected-wrapper .plyr__menu__container .plyr__control--forward {
+                    padding-right: 28px !important;
+                }
+
+                .plyr-protected-wrapper .plyr__menu__container .plyr__control--back {
+                    padding-left: 28px !important;
+                    margin: 2px 0 6px 0 !important;
+                    width: 100% !important;
+                }
+
+                .plyr-protected-wrapper .plyr__menu__container .plyr__control--back::before {
+                    background: rgba(51, 65, 85, 0.75) !important;
+                    box-shadow: none !important;
+                }
+
+                .plyr-protected-wrapper .plyr__menu__container .plyr__control[role="menuitemradio"] {
+                    padding-left: 7px !important;
+                }
+
+                .plyr-protected-wrapper .plyr__menu__container .plyr__control[role="menuitemradio"]::before {
+                    background: rgba(255, 255, 255, 0.18) !important;
+                }
+
+                .plyr-protected-wrapper .plyr__menu__container .plyr__control[role="menuitemradio"]::after {
+                    left: 12px !important;
+                }
+
+                .plyr-protected-wrapper .plyr__menu__container .plyr__control[role="menuitemradio"][aria-checked="true"]::before {
+                    background: #0284c7 !important;
                 }
 
                 .plyr-protected-wrapper .plyr__menu__container .plyr__control:hover {
-                    background: rgba(255, 255, 255, 0.1) !important;
+                    background: rgba(2, 132, 199, 0.25) !important;
                     color: #ffffff !important;
                 }
 
@@ -1250,11 +1489,31 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
                         gap: 2px !important;
                     }
 
-                    .plyr-protected-wrapper .plyr__control {
+                    .plyr-protected-wrapper .plyr__controls > .plyr__control,
+                    .plyr-protected-wrapper .plyr__controls .plyr__menu > .plyr__control,
+                    .plyr-protected-wrapper .plyr__controls .plyr__volume > .plyr__control {
                         padding: 4px 4px !important;
                         min-width: 26px !important;
                         height: 28px !important;
                         border-radius: 6px !important;
+                    }
+
+                    .plyr-protected-wrapper .plyr__menu__container {
+                        max-height: 148px !important;
+                    }
+
+                    .plyr-protected-wrapper .plyr__menu__container .plyr__control {
+                        font-size: 12px !important;
+                        min-height: 28px !important;
+                        padding: 5px 10px !important;
+                    }
+
+                    .plyr-protected-wrapper .plyr__menu__container .plyr__control--back {
+                        padding-left: 26px !important;
+                    }
+
+                    .plyr-protected-wrapper .plyr__menu__container .plyr__control[role="menuitemradio"] {
+                        padding-left: 7px !important;
                     }
 
                     .plyr-protected-wrapper .plyr__control[data-plyr="rewind"] {
