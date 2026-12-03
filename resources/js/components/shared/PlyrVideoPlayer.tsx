@@ -184,6 +184,9 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
 
     const [hasError, setHasError] = useState<string | null>(null);
     const [isHovered, setIsHovered] = useState(false);
+    const [showCenterBtn, setShowCenterBtn] = useState(false);
+    const showCenterBtnRef = useRef(false);
+    const centerBtnTimerRef = useRef<NodeJS.Timeout | null>(null);
     const [isPlaying, setIsPlaying] = useState(false);
     const [controlsVisible, setControlsVisible] = useState(true);
     const [isFullscreen, setIsFullscreen] = useState(false);
@@ -207,7 +210,30 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
         return () => {
             if (singleTapTimerRef.current) clearTimeout(singleTapTimerRef.current);
             if (seekFeedbackTimerRef.current) clearTimeout(seekFeedbackTimerRef.current);
+            if (centerBtnTimerRef.current) clearTimeout(centerBtnTimerRef.current);
         };
+    }, []);
+
+    const revealCenterBtn = useCallback((durationMs = 2200) => {
+        showCenterBtnRef.current = true;
+        setShowCenterBtn(true);
+        if (centerBtnTimerRef.current) {
+            clearTimeout(centerBtnTimerRef.current);
+        }
+        centerBtnTimerRef.current = setTimeout(() => {
+            centerBtnTimerRef.current = null;
+            showCenterBtnRef.current = false;
+            setShowCenterBtn(false);
+        }, durationMs);
+    }, []);
+
+    const hideCenterBtn = useCallback(() => {
+        if (centerBtnTimerRef.current) {
+            clearTimeout(centerBtnTimerRef.current);
+            centerBtnTimerRef.current = null;
+        }
+        showCenterBtnRef.current = false;
+        setShowCenterBtn(false);
     }, []);
 
     // Lock screen orientation to landscape on mobile devices
@@ -631,7 +657,7 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
     }, [url, autoplay, youtubeId, vimeoId, lockLandscape, unlockOrientation]);
 
     // Handle tap & double-tap seeking (-10s on left, +10s on right, YouTube style)
-    const processTap = useCallback((clientX: number, clientY: number, target: HTMLElement) => {
+    const processTap = useCallback((clientX: number, clientY: number, target: HTMLElement, isTouch = false) => {
         // If Settings or Quality menu is open, dismiss it cleanly instead of toggling play/pause
         const openPlyrMenu = containerRef.current?.querySelector('.plyr--menu-open');
         if (openPlyrMenu || qualityOpen) {
@@ -673,6 +699,7 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
             }
 
             if (isLeft || isRight) {
+                hideCenterBtn();
                 const side: 'left' | 'right' = isLeft ? 'left' : 'right';
                 const player = playerInstanceRef.current;
 
@@ -742,19 +769,21 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
             const player = playerInstanceRef.current;
             if (!player) return;
 
-            // If video is playing and controls are auto-hidden, reveal controls on first tap
-            if (isPlaying && !controlsVisible) {
+            // On mobile tap: if center Play/Pause button or controls are hidden, reveal them first
+            if (isTouch && (!showCenterBtnRef.current || (isPlaying && !controlsVisible))) {
                 setControlsVisible(true);
+                revealCenterBtn(2500);
                 try {
                     (player as any).toggleControls?.(true);
                 } catch (_) {}
                 return;
             }
 
-            // Otherwise toggle play/pause
+            // Otherwise toggle play/pause and briefly show center button feedback
             player.togglePlay();
+            revealCenterBtn(1800);
         }, 220);
-    }, [isPlaying, controlsVisible, qualityOpen, lockLandscape, unlockOrientation]);
+    }, [isPlaying, controlsVisible, qualityOpen, lockLandscape, unlockOrientation, revealCenterBtn, hideCenterBtn]);
 
     const handleTouchStart = useCallback((e: React.TouchEvent<HTMLDivElement>) => {
         if (e.touches.length === 1) {
@@ -772,7 +801,7 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
             const dt = Date.now() - touchStartPosRef.current.time;
 
             if (dx < 30 && dy < 30 && dt < 450) {
-                processTap(touch.clientX, touch.clientY, e.currentTarget);
+                processTap(touch.clientX, touch.clientY, e.currentTarget, true);
             }
             touchStartPosRef.current = null;
         }
@@ -786,7 +815,7 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
             }, 500);
             return;
         }
-        processTap(e.clientX, e.clientY, e.currentTarget);
+        processTap(e.clientX, e.clientY, e.currentTarget, false);
     }, [processTap]);
 
     // Keydown shortcuts when container is focused or hovered
@@ -840,10 +869,22 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
             tabIndex={0}
             onKeyDown={handleKeyDown}
             onPointerEnter={(e) => {
-                if (e.pointerType === 'mouse') setIsHovered(true);
+                if (e.pointerType === 'mouse') {
+                    setIsHovered(true);
+                    revealCenterBtn(2200);
+                }
+            }}
+            onPointerMove={(e) => {
+                if (e.pointerType === 'mouse') {
+                    if (!isHovered) setIsHovered(true);
+                    revealCenterBtn(2200);
+                }
             }}
             onPointerLeave={(e) => {
-                if (e.pointerType === 'mouse') setIsHovered(false);
+                if (e.pointerType === 'mouse') {
+                    setIsHovered(false);
+                    hideCenterBtn();
+                }
             }}
             className={`relative w-full aspect-video bg-black overflow-hidden select-none outline-none plyr-protected-wrapper ${isFullscreen ? 'plyr-mobile-fullscreen-active' : ''} ${className}`}
             onContextMenu={(e) => {
@@ -964,12 +1005,12 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
                     </div>
                 )}
 
-                {/* Center Play/Pause Button (YouTube Style) */}
+                {/* Center Play/Pause Button (Only shown on mouse hover/move or mobile tap, auto-hides when idle) */}
                 <div 
                     onTouchStart={(e) => e.stopPropagation()}
                     onTouchEnd={(e) => e.stopPropagation()}
                     className={`absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-[28] transition-all duration-200 ${
-                        !isPlaying || controlsVisible || isHovered 
+                        showCenterBtn
                             ? 'opacity-100 scale-100 pointer-events-auto' 
                             : 'opacity-0 scale-75 pointer-events-none'
                     }`}
@@ -989,6 +1030,7 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
                             if (playerInstanceRef.current) {
                                 playerInstanceRef.current.togglePlay();
                             }
+                            revealCenterBtn(1800);
                         }}
                         className="w-11 h-11 sm:w-14 sm:h-14 md:w-16 md:h-16 lg:w-[72px] lg:h-[72px] rounded-full bg-slate-950/75 hover:bg-sky-600 active:scale-90 text-white flex items-center justify-center backdrop-blur-md border border-white/25 shadow-2xl transition-all duration-150 cursor-pointer group touch-manipulation"
                         aria-label={isPlaying ? 'Pause' : 'Play'}
