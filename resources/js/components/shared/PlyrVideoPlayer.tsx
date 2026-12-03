@@ -188,7 +188,9 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
     const showCenterBtnRef = useRef(false);
     const centerBtnTimerRef = useRef<NodeJS.Timeout | null>(null);
     const [isPlaying, setIsPlaying] = useState(false);
+    const isPlayingRef = useRef(false);
     const [controlsVisible, setControlsVisible] = useState(true);
+    const controlsVisibleRef = useRef(true);
     const [isFullscreen, setIsFullscreen] = useState(false);
     const [controlsEl, setControlsEl] = useState<Element | null>(null);
     const [qualityOpen, setQualityOpen] = useState(false);
@@ -358,6 +360,11 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
     useEffect(() => {
         setHasError(null);
         setControlsEl(null);
+        isPlayingRef.current = false;
+        setIsPlaying(false);
+        controlsVisibleRef.current = true;
+        setControlsVisible(true);
+        hideCenterBtn();
         if (!containerRef.current) return;
 
         // Cleanup existing player instance if URL changed
@@ -562,19 +569,32 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
             });
 
             player.on('controlsshown', () => {
+                controlsVisibleRef.current = true;
                 setControlsVisible(true);
                 applyCustomSeekIcons(containerRef.current);
+                if (isPlayingRef.current) {
+                    if (centerBtnTimerRef.current) {
+                        clearTimeout(centerBtnTimerRef.current);
+                        centerBtnTimerRef.current = null;
+                    }
+                    showCenterBtnRef.current = true;
+                    setShowCenterBtn(true);
+                }
             });
 
             player.on('controlshidden', () => {
+                controlsVisibleRef.current = false;
                 setControlsVisible(false);
+                hideCenterBtn();
             });
 
             player.on('play', () => {
+                isPlayingRef.current = true;
                 setIsPlaying(true);
             });
 
             player.on('playing', () => {
+                isPlayingRef.current = true;
                 setIsPlaying(true);
                 // Re-apply user speed if YouTube reset playbackRate to 1x on play start
                 const targetSpeed = desiredSpeedRef.current;
@@ -609,13 +629,18 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
             });
 
             player.on('pause', () => {
+                isPlayingRef.current = false;
                 setIsPlaying(false);
+                controlsVisibleRef.current = true;
                 setControlsVisible(true);
             });
 
             player.on('ended', () => {
+                isPlayingRef.current = false;
                 setIsPlaying(false);
+                controlsVisibleRef.current = true;
                 setControlsVisible(true);
+                hideCenterBtn();
                 if (onEnded) {
                     onEnded();
                 }
@@ -623,11 +648,13 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
 
             player.on('enterfullscreen', () => {
                 setIsFullscreen(true);
+                hideCenterBtn();
                 lockLandscape();
             });
 
             player.on('exitfullscreen', () => {
                 setIsFullscreen(false);
+                hideCenterBtn();
                 unlockOrientation();
             });
 
@@ -770,20 +797,36 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
             if (!player) return;
 
             // On mobile tap: if center Play/Pause button or controls are hidden, reveal them first
-            if (isTouch && (!showCenterBtnRef.current || (isPlaying && !controlsVisible))) {
+            if (isTouch && (!showCenterBtnRef.current || (isPlayingRef.current && !controlsVisibleRef.current))) {
+                controlsVisibleRef.current = true;
                 setControlsVisible(true);
-                revealCenterBtn(2500);
+                if (isPlayingRef.current) {
+                    if (centerBtnTimerRef.current) {
+                        clearTimeout(centerBtnTimerRef.current);
+                        centerBtnTimerRef.current = null;
+                    }
+                    showCenterBtnRef.current = true;
+                    setShowCenterBtn(true);
+                } else {
+                    revealCenterBtn(2200);
+                }
                 try {
                     (player as any).toggleControls?.(true);
                 } catch (_) {}
                 return;
             }
 
-            // Otherwise toggle play/pause and briefly show center button feedback
+            // Otherwise toggle play/pause
+            const wasPlaying = isPlayingRef.current;
             player.togglePlay();
-            revealCenterBtn(1800);
+            if (wasPlaying) {
+                revealCenterBtn(1800);
+            } else if (centerBtnTimerRef.current) {
+                clearTimeout(centerBtnTimerRef.current);
+                centerBtnTimerRef.current = null;
+            }
         }, 220);
-    }, [isPlaying, controlsVisible, qualityOpen, lockLandscape, unlockOrientation, revealCenterBtn, hideCenterBtn]);
+    }, [qualityOpen, lockLandscape, unlockOrientation, revealCenterBtn, hideCenterBtn]);
 
     const handleTouchStart = useCallback((e: React.TouchEvent<HTMLDivElement>) => {
         if (e.touches.length === 1) {
@@ -871,13 +914,35 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
             onPointerEnter={(e) => {
                 if (e.pointerType === 'mouse') {
                     setIsHovered(true);
-                    revealCenterBtn(2200);
+                    if (isPlayingRef.current) {
+                        if (controlsVisibleRef.current) {
+                            if (centerBtnTimerRef.current) {
+                                clearTimeout(centerBtnTimerRef.current);
+                                centerBtnTimerRef.current = null;
+                            }
+                            showCenterBtnRef.current = true;
+                            setShowCenterBtn(true);
+                        }
+                    } else {
+                        revealCenterBtn(2200);
+                    }
                 }
             }}
             onPointerMove={(e) => {
                 if (e.pointerType === 'mouse') {
                     if (!isHovered) setIsHovered(true);
-                    revealCenterBtn(2200);
+                    if (isPlayingRef.current) {
+                        if (controlsVisibleRef.current) {
+                            if (centerBtnTimerRef.current) {
+                                clearTimeout(centerBtnTimerRef.current);
+                                centerBtnTimerRef.current = null;
+                            }
+                            showCenterBtnRef.current = true;
+                            setShowCenterBtn(true);
+                        }
+                    } else {
+                        revealCenterBtn(2200);
+                    }
                 }
             }}
             onPointerLeave={(e) => {
@@ -1027,10 +1092,16 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
                                     settingsBtn.click();
                                 }
                             }
+                            const wasPlaying = isPlayingRef.current;
                             if (playerInstanceRef.current) {
                                 playerInstanceRef.current.togglePlay();
                             }
-                            revealCenterBtn(1800);
+                            if (wasPlaying) {
+                                revealCenterBtn(1800);
+                            } else if (centerBtnTimerRef.current) {
+                                clearTimeout(centerBtnTimerRef.current);
+                                centerBtnTimerRef.current = null;
+                            }
                         }}
                         className="w-11 h-11 sm:w-14 sm:h-14 md:w-16 md:h-16 lg:w-[72px] lg:h-[72px] rounded-full bg-slate-950/75 hover:bg-sky-600 active:scale-90 text-white flex items-center justify-center backdrop-blur-md border border-white/25 shadow-2xl transition-all duration-150 cursor-pointer group touch-manipulation"
                         aria-label={isPlaying ? 'Pause' : 'Play'}
