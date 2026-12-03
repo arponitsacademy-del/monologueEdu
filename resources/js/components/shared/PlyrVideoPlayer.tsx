@@ -544,6 +544,10 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
                 setControlsVisible(false);
             });
 
+            player.on('play', () => {
+                setIsPlaying(true);
+            });
+
             player.on('playing', () => {
                 setIsPlaying(true);
                 // Re-apply user speed if YouTube reset playbackRate to 1x on play start
@@ -749,7 +753,7 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
 
             // Otherwise toggle play/pause
             player.togglePlay();
-        }, 280);
+        }, 220);
     }, [isPlaying, controlsVisible, qualityOpen, lockLandscape, unlockOrientation]);
 
     const handleTouchStart = useCallback((e: React.TouchEvent<HTMLDivElement>) => {
@@ -835,8 +839,12 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
         <div 
             tabIndex={0}
             onKeyDown={handleKeyDown}
-            onMouseEnter={() => setIsHovered(true)}
-            onMouseLeave={() => setIsHovered(false)}
+            onPointerEnter={(e) => {
+                if (e.pointerType === 'mouse') setIsHovered(true);
+            }}
+            onPointerLeave={(e) => {
+                if (e.pointerType === 'mouse') setIsHovered(false);
+            }}
             className={`relative w-full aspect-video bg-black overflow-hidden select-none outline-none plyr-protected-wrapper ${isFullscreen ? 'plyr-mobile-fullscreen-active' : ''} ${className}`}
             onContextMenu={(e) => {
                 // Strictly block context menu so user cannot copy video URL or inspect frame
@@ -958,9 +966,11 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
 
                 {/* Center Play/Pause Button (YouTube Style) */}
                 <div 
-                    className={`absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-[28] transition-all duration-300 pointer-events-auto ${
+                    onTouchStart={(e) => e.stopPropagation()}
+                    onTouchEnd={(e) => e.stopPropagation()}
+                    className={`absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-[28] transition-all duration-200 ${
                         !isPlaying || controlsVisible || isHovered 
-                            ? 'opacity-100 scale-100' 
+                            ? 'opacity-100 scale-100 pointer-events-auto' 
                             : 'opacity-0 scale-75 pointer-events-none'
                     }`}
                 >
@@ -968,17 +978,25 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
                         type="button"
                         onClick={(e) => {
                             e.stopPropagation();
+                            if (qualityOpen) setQualityOpen(false);
+                            const openPlyrMenu = containerRef.current?.querySelector('.plyr--menu-open');
+                            if (openPlyrMenu) {
+                                const settingsBtn = openPlyrMenu.querySelector('button[data-plyr="settings"]') as HTMLButtonElement | null;
+                                if (settingsBtn && settingsBtn.getAttribute('aria-expanded') === 'true') {
+                                    settingsBtn.click();
+                                }
+                            }
                             if (playerInstanceRef.current) {
                                 playerInstanceRef.current.togglePlay();
                             }
                         }}
-                        className="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-slate-950/75 hover:bg-sky-600 active:scale-90 text-white flex items-center justify-center backdrop-blur-md border border-white/25 shadow-2xl transition-all duration-200 cursor-pointer group"
+                        className="w-11 h-11 sm:w-14 sm:h-14 md:w-16 md:h-16 lg:w-[72px] lg:h-[72px] rounded-full bg-slate-950/75 hover:bg-sky-600 active:scale-90 text-white flex items-center justify-center backdrop-blur-md border border-white/25 shadow-2xl transition-all duration-150 cursor-pointer group touch-manipulation"
                         aria-label={isPlaying ? 'Pause' : 'Play'}
                     >
                         {isPlaying ? (
-                            <Pause className="w-8 h-8 sm:w-10 sm:h-10 text-white fill-white transition-transform group-hover:scale-110" />
+                            <Pause className="w-5 h-5 sm:w-6 sm:h-6 md:w-7 md:h-7 lg:w-8 lg:h-8 text-white fill-white transition-transform group-hover:scale-110" />
                         ) : (
-                            <Play className="w-8 h-8 sm:w-10 sm:h-10 text-white fill-white ml-1 transition-transform group-hover:scale-110" />
+                            <Play className="w-5 h-5 sm:w-6 sm:h-6 md:w-7 md:h-7 lg:w-8 lg:h-8 text-white fill-white ml-0.5 sm:ml-1 transition-transform group-hover:scale-110" />
                         )}
                     </button>
                 </div>
@@ -1104,6 +1122,7 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
                 .plyr-protected-wrapper {
                     width: 100% !important;
                     max-width: 100% !important;
+                    max-height: 100% !important;
                     position: relative !important;
                     aspect-ratio: 16 / 9 !important;
                 }
