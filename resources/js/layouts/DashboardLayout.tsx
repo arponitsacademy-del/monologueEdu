@@ -64,6 +64,12 @@ export const DashboardLayout: React.FC = () => {
     };
 
     useEffect(() => {
+        if (location.pathname.startsWith('/admin/settings')) {
+            setExpandedMenu('/admin/settings');
+        }
+    }, [location.pathname]);
+
+    useEffect(() => {
         if (!user) {
             return;
         }
@@ -272,7 +278,16 @@ export const DashboardLayout: React.FC = () => {
                         { title: 'Custom Roles', path: '/admin/users/roles', permission: 'roles.manage' },
                     ]
                 },
-                { title: t.sidebar.settings, path: '/admin/settings', icon: Settings, permission: 'settings.manage' },
+                {
+                    title: t.sidebar.settings,
+                    path: '/admin/settings',
+                    icon: Settings,
+                    permission: 'settings.manage',
+                    children: [
+                        { title: 'General & Player', path: '/admin/settings', permission: 'settings.manage' },
+                        { title: 'Backup (ব্যাকআপ)', path: '/admin/settings/backup', permission: 'settings.manage' },
+                    ]
+                },
                 { title: 'Recycle Bin (ট্র্যাশ)', path: '/admin/trash', icon: Trash2, permission: 'courses.view' },
             ];
 

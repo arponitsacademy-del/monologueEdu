@@ -23,8 +23,21 @@ import {
     HelpCircle,
     Download,
     Pen,
-    Sparkles
+    Sparkles,
+    Flame,
+    Timer
 } from 'lucide-react';
+
+const formatDuration = (seconds?: number | null): string => {
+    if (seconds === null || seconds === undefined || isNaN(seconds)) return '—';
+    const total = Math.max(0, Math.floor(seconds));
+    const hrs = Math.floor(total / 3600);
+    const mins = Math.floor((total % 3600) / 60);
+    const secs = total % 60;
+    if (hrs > 0) return `${hrs}h ${mins}m ${secs}s`;
+    if (mins > 0) return `${mins}m ${secs}s`;
+    return `${secs}s`;
+};
 
 export const ExamSubmissionsPage: React.FC = () => {
     const { id } = useParams<{ id: string }>();
@@ -308,6 +321,37 @@ export const ExamSubmissionsPage: React.FC = () => {
                 </div>
             </div>
 
+            {/* 4-Step Merit Ranking Policy Info Card */}
+            <div className="bg-gradient-to-r from-indigo-50/80 via-sky-50/70 to-amber-50/60 dark:from-slate-900 dark:via-slate-900 dark:to-slate-900 border border-sky-200/80 dark:border-slate-800 rounded-2xl p-4 shadow-xs">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
+                    <div className="flex items-center gap-2 text-xs font-black text-slate-900 dark:text-white">
+                        <Award className="w-4 h-4 text-amber-500" />
+                        <span>মেধাক্রম নির্ধারণের পদ্ধতি (4-Step Merit Ranking Policy)</span>
+                    </div>
+                    <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 self-start sm:self-auto">
+                        Predefined Advanced Questions: {stats?.advanced_questions_count ?? 0} / 20
+                    </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-[11px]">
+                    <div className="bg-white/80 dark:bg-slate-800/70 rounded-xl p-2.5 border border-slate-200/70 dark:border-slate-700/70">
+                        <div className="font-black text-sky-700 dark:text-sky-400">01. Highest Net Score</div>
+                        <div className="text-slate-600 dark:text-slate-400 mt-0.5">নেগেটিভ মার্কিংয়ের পর সর্বোচ্চ নম্বরপ্রাপ্ত ব্যক্তি এগিয়ে থাকবেন।</div>
+                    </div>
+                    <div className="bg-white/80 dark:bg-slate-800/70 rounded-xl p-2.5 border border-slate-200/70 dark:border-slate-700/70">
+                        <div className="font-black text-emerald-700 dark:text-emerald-400">02. Highest Correct Answers</div>
+                        <div className="text-slate-600 dark:text-slate-400 mt-0.5">নম্বর সমান হলে যিনি বেশি সঠিক উত্তর দিয়েছেন তিনি এগিয়ে থাকবেন।</div>
+                    </div>
+                    <div className="bg-white/80 dark:bg-slate-800/70 rounded-xl p-2.5 border border-slate-200/70 dark:border-slate-700/70">
+                        <div className="font-black text-amber-700 dark:text-amber-400">03. Advanced Questions Correct</div>
+                        <div className="text-slate-600 dark:text-slate-400 mt-0.5">এরপরও সমান হলে ২০টি সবচেয়ে কঠিন প্রশ্নে বেশি সঠিক উত্তরদাতা এগিয়ে।</div>
+                    </div>
+                    <div className="bg-white/80 dark:bg-slate-800/70 rounded-xl p-2.5 border border-slate-200/70 dark:border-slate-700/70">
+                        <div className="font-black text-purple-700 dark:text-purple-400">04. Shortest Completion Time</div>
+                        <div className="text-slate-600 dark:text-slate-400 mt-0.5">এরপরও সমান হলে যিনি কম সময়ে পরীক্ষা সম্পন্ন করেছেন তিনি এগিয়ে।</div>
+                    </div>
+                </div>
+            </div>
+
             {/* Search and Filters */}
             <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-sm flex flex-col sm:flex-row gap-3 items-center justify-between">
                 <div className="relative w-full sm:w-80">
@@ -356,8 +400,10 @@ export const ExamSubmissionsPage: React.FC = () => {
                                 <tr>
                                     <th className="px-6 py-4">Rank</th>
                                     <th className="px-6 py-4">Student Details</th>
-                                    <th className="px-6 py-4">Marks Obtained</th>
-                                    <th className="px-6 py-4">Analysis (Correct / Wrong / Skipped)</th>
+                                    <th className="px-6 py-4">Net Score</th>
+                                    <th className="px-6 py-4">Correct / Wrong / Skipped</th>
+                                    <th className="px-4 py-4">Advanced ✓</th>
+                                    <th className="px-4 py-4">Time Taken</th>
                                     <th className="px-6 py-4">Status</th>
                                     <th className="px-6 py-4 text-right">Action</th>
                                 </tr>
@@ -423,6 +469,18 @@ export const ExamSubmissionsPage: React.FC = () => {
                                                 </span>
                                             </div>
                                         </td>
+                                        <td className="px-4 py-4">
+                                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-xs font-bold bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/60">
+                                                <Flame className="w-3 h-3 text-amber-500" />
+                                                <span>{sub.advanced_correct_count ?? 0}</span>
+                                            </span>
+                                        </td>
+                                        <td className="px-4 py-4">
+                                            <span className="inline-flex items-center gap-1 text-xs font-mono font-semibold text-slate-700 dark:text-slate-300">
+                                                <Timer className="w-3.5 h-3.5 text-purple-500" />
+                                                <span>{formatDuration(sub.completion_time_seconds)}</span>
+                                            </span>
+                                        </td>
                                         <td className="px-6 py-4">
                                             {sub.status === 'evaluated' ? (
                                                 <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
@@ -465,8 +523,10 @@ export const ExamSubmissionsPage: React.FC = () => {
                                     <span>Submission Review: {selectedSubmission?.user?.name}</span>
                                 </h3>
                                 <p className="text-xs text-slate-500 mt-0.5">
-                                    Marks Obtained: <strong className="text-emerald-600">{selectedSubmission?.obtained_marks}</strong> / {selectedSubmission?.total_marks} • 
-                                    Rank: <strong className="text-purple-600">#{selectedSubmission?.merit_position}</strong>
+                                    Net Score: <strong className="text-emerald-600">{selectedSubmission?.obtained_marks}</strong> / {selectedSubmission?.total_marks} • 
+                                    Rank: <strong className="text-purple-600">#{selectedSubmission?.merit_position}</strong> •
+                                    Advanced ✓: <strong className="text-amber-600">{selectedSubmission?.advanced_correct_count ?? 0}</strong> •
+                                    Time: <strong className="text-sky-600">{formatDuration(selectedSubmission?.completion_time_seconds)}</strong>
                                 </p>
                             </div>
                             <button

@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\AdminBackupController;
 use App\Http\Controllers\Api\AdminCategoryController;
 use App\Http\Controllers\Api\AdminCourseController;
 use App\Http\Controllers\Api\AdminAccessKeyController;
@@ -79,6 +80,11 @@ Route::match(['get', 'post'], 'payment/bkash/callback', [BkashController::class,
 // Public/Token-aware Attachment Download & Redirect
 Route::get('exams/csv-template', [ExamBuilderController::class, 'downloadCsvTemplate']);
 Route::get('learning/attachments/{attachment}/download', [LessonAttachmentController::class, 'download']);
+
+// Backup OAuth Callback (state-verified), Signed Archive Download, and Secret Cron Trigger
+Route::get('admin/backups/google-drive/callback', [AdminBackupController::class, 'googleDriveCallback']);
+Route::get('admin/backups/{backup}/download-file', [AdminBackupController::class, 'downloadSigned'])->name('backups.download.signed');
+Route::get('cron/backup', [AdminBackupController::class, 'runCronWebhook']);
 
 /*
 |--------------------------------------------------------------------------
@@ -175,6 +181,7 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/{exam}/questions', [ExamBuilderController::class, 'getQuestions']);
         Route::post('/{exam}/questions', [ExamBuilderController::class, 'storeQuestion']);
         Route::put('/{exam}/questions/{question}', [ExamBuilderController::class, 'updateQuestion']);
+        Route::patch('/{exam}/questions/{question}/toggle-advanced', [ExamBuilderController::class, 'toggleAdvanced']);
         Route::delete('/{exam}/questions/{question}', [ExamBuilderController::class, 'deleteQuestion']);
         Route::post('/{exam}/questions/reorder', [ExamBuilderController::class, 'reorderQuestions']);
         Route::post('/questions/upload-attachment', [ExamBuilderController::class, 'uploadAttachment']);
@@ -386,6 +393,20 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::put('website-settings/footer', [WebsiteSettingsController::class, 'updateFooterSettings']);
         Route::put('website-settings/manual-payment', [WebsiteSettingsController::class, 'updateManualPaymentSettings']);
         Route::put('website-settings/plyr', [WebsiteSettingsController::class, 'updatePlyrSettings']);
+
+        // Website & Database Backup + Scheduled Google Drive Auto-Backup (WPvivid-style)
+        Route::prefix('backups')->group(function () {
+            Route::get('/', [AdminBackupController::class, 'index']);
+            Route::post('/', [AdminBackupController::class, 'store']);
+            Route::put('settings', [AdminBackupController::class, 'updateSettings']);
+            Route::post('run-scheduled-now', [AdminBackupController::class, 'runScheduledNow']);
+            Route::get('google-drive/auth-url', [AdminBackupController::class, 'googleDriveAuthUrl']);
+            Route::post('google-drive/test', [AdminBackupController::class, 'googleDriveTest']);
+            Route::post('google-drive/disconnect', [AdminBackupController::class, 'googleDriveDisconnect']);
+            Route::post('{backup}/download-link', [AdminBackupController::class, 'createDownloadLink']);
+            Route::post('{backup}/upload-drive', [AdminBackupController::class, 'uploadToDrive']);
+            Route::delete('{backup}', [AdminBackupController::class, 'destroy']);
+        });
 
         // shurjoPay Integration Settings
         Route::prefix('payments/shurjopay')->group(function () {

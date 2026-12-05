@@ -32,7 +32,8 @@ import {
     MoveDown,
     Sparkles,
     FileSpreadsheet,
-    Download
+    Download,
+    Flame
 } from 'lucide-react';
 
 export const ExamBuilderPage: React.FC = () => {
@@ -64,6 +65,7 @@ export const ExamBuilderPage: React.FC = () => {
         question_type: 'single_choice' as 'single_choice' | 'multiple_choice' | 'written_paper' | 'fill_in_the_blank',
         marks: 1,
         negative_marks: 0,
+        is_advanced: false,
         attachment_url: '',
         explanation: '',
         options: [
@@ -74,6 +76,7 @@ export const ExamBuilderPage: React.FC = () => {
         ],
         correct_answers: ['1'] as string[],
     });
+    const [togglingAdvancedId, setTogglingAdvancedId] = useState<number | null>(null);
 
     const [formError, setFormError] = useState<string | null>(null);
 
@@ -117,6 +120,7 @@ export const ExamBuilderPage: React.FC = () => {
             question_type: 'single_choice',
             marks: 1,
             negative_marks: 0,
+            is_advanced: false,
             attachment_url: '',
             explanation: '',
             options: [
@@ -138,6 +142,7 @@ export const ExamBuilderPage: React.FC = () => {
             question_type: q.question_type,
             marks: q.marks !== undefined && q.marks !== null ? Number(q.marks) : 1,
             negative_marks: q.negative_marks !== undefined && q.negative_marks !== null ? Number(q.negative_marks) : 0,
+            is_advanced: Boolean(q.is_advanced),
             attachment_url: q.attachment_url || '',
             explanation: q.explanation || '',
             options: q.options && q.options.length > 0
@@ -274,6 +279,20 @@ export const ExamBuilderPage: React.FC = () => {
         }
     };
 
+    const handleToggleAdvanced = async (q: ExamQuestion) => {
+        try {
+            setTogglingAdvancedId(q.id);
+            const res = await apiClient.patch(`/exams/${id}/questions/${q.id}/toggle-advanced`, {
+                is_advanced: !q.is_advanced,
+            });
+            setQuestions(prev => prev.map(item => item.id === q.id ? res.data.data : item));
+        } catch (err: any) {
+            alert(err.response?.data?.message || 'Failed to toggle advanced status.');
+        } finally {
+            setTogglingAdvancedId(null);
+        }
+    };
+
     const handleDeleteQuestion = async (qId: number) => {
         if (!window.confirm('Are you sure you want to delete this question?')) return;
 
@@ -337,7 +356,11 @@ export const ExamBuilderPage: React.FC = () => {
                         </div>
                         <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                             {exam?.course ? `Course: ${exam.course.title} • ` : ''}
-                            Total Questions: {questions.length} • Total Marks: {exam?.total_marks} Marks • Duration: {exam?.duration_minutes} Mins
+                            Total Questions: {questions.length} • Advanced (Tie-Breaker):{' '}
+                            <span className={`font-bold ${questions.filter(q => q.is_advanced).length === 20 ? 'text-emerald-600' : 'text-amber-600'}`}>
+                                {questions.filter(q => q.is_advanced).length} / 20
+                            </span>{' '}
+                            • Total Marks: {exam?.total_marks} Marks • Duration: {exam?.duration_minutes} Mins
                         </p>
                     </div>
                 </div>
@@ -444,6 +467,26 @@ export const ExamBuilderPage: React.FC = () => {
                             </button>
                         </div>
                     </div>
+                    <div className="bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800/50 rounded-2xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                        <div className="flex items-start gap-2.5">
+                            <Flame className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                            <div>
+                                <span className="font-bold text-amber-900 dark:text-amber-200">
+                                    মেধাক্রম নির্ধারণের পদ্ধতি (Merit Tie-Breaker — Step 03):
+                                </span>{' '}
+                                <span className="text-amber-800 dark:text-amber-300">
+                                    প্রাপ্ত নম্বর ও সঠিক উত্তর সমান হলে পূর্বনির্ধারিত <strong>২০টি সবচেয়ে কঠিন (Advanced)</strong> প্রশ্নে যিনি বেশি সঠিক উত্তর দেবেন তিনি এগিয়ে থাকবেন। প্রতিটি প্রশ্নের পাশে <strong>Advanced</strong> বাটনে ক্লিক করে চিহ্নিত করুন।
+                                </span>
+                            </div>
+                        </div>
+                        <span className={`px-3 py-1 rounded-full font-black whitespace-nowrap self-start sm:self-center ${
+                            questions.filter(q => q.is_advanced).length === 20
+                                ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                                : 'bg-amber-100 text-amber-800 border border-amber-300'
+                        }`}>
+                            Advanced: {questions.filter(q => q.is_advanced).length} / 20
+                        </span>
+                    </div>
                     {questions.map((q, idx) => (
                         <div
                             key={q.id}
@@ -486,6 +529,12 @@ export const ExamBuilderPage: React.FC = () => {
                                                     [-{q.negative_marks} Neg]
                                                 </span>
                                             ) : null}
+                                            {q.is_advanced && (
+                                                <span className="px-2 py-0.5 rounded-md text-[11px] font-bold bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-300 dark:border-amber-700 inline-flex items-center gap-1">
+                                                    <Flame className="w-3 h-3" />
+                                                    <span>Advanced (কঠিন প্রশ্ন)</span>
+                                                </span>
+                                            )}
                                         </div>
                                         <MathView
                                             content={q.question_text}
@@ -495,6 +544,21 @@ export const ExamBuilderPage: React.FC = () => {
                                 </div>
 
                                 <div className="flex items-center gap-1 shrink-0">
+                                    {/* Quick Advanced / Hard toggle */}
+                                    <button
+                                        type="button"
+                                        onClick={() => handleToggleAdvanced(q)}
+                                        disabled={togglingAdvancedId === q.id}
+                                        className={`px-2 py-1 rounded-lg text-[11px] font-bold border inline-flex items-center gap-1 transition-colors cursor-pointer mr-1 ${
+                                            q.is_advanced
+                                                ? 'bg-amber-500 text-white border-amber-600 shadow-xs hover:bg-amber-600'
+                                                : 'bg-slate-50 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700 hover:border-amber-400 hover:text-amber-600'
+                                        }`}
+                                        title="মেধাক্রম টাই-ব্রেকারের জন্য কঠিন (Advanced) প্রশ্ন হিসেবে চিহ্নিত করুন"
+                                    >
+                                        <Flame className="w-3 h-3" />
+                                        <span>{q.is_advanced ? 'Advanced' : 'Mark Hard'}</span>
+                                    </button>
                                     {/* Reorder buttons */}
                                     <button
                                         onClick={() => handleMoveQuestion(idx, 'up')}
@@ -775,6 +839,29 @@ export const ExamBuilderPage: React.FC = () => {
                                     </div>
                                 </div>
                             </div>
+
+                            {/* Advanced / Hard Question Toggle (Merit Ranking Step 3) */}
+                            <label className={`flex items-start gap-3 p-3.5 rounded-xl border cursor-pointer transition-all ${
+                                questionForm.is_advanced
+                                    ? 'bg-amber-50 dark:bg-amber-950/30 border-amber-400 dark:border-amber-700'
+                                    : 'bg-slate-50 dark:bg-slate-800/40 border-slate-200 dark:border-slate-700 hover:border-amber-300'
+                            }`}>
+                                <input
+                                    type="checkbox"
+                                    checked={questionForm.is_advanced}
+                                    onChange={(e) => setQuestionForm({ ...questionForm, is_advanced: e.target.checked })}
+                                    className="mt-0.5 w-4 h-4 accent-amber-600 rounded"
+                                />
+                                <div className="text-xs">
+                                    <div className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                                        <Flame className="w-3.5 h-3.5 text-amber-500" />
+                                        <span>Mark as Advanced / Hard Question (পূর্বনির্ধারিত কঠিন প্রশ্ন — মেধাক্রম টাই-ব্রেকার)</span>
+                                    </div>
+                                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                                        মেধাক্রম নির্ধারণের ৩য় ধাপে প্রাপ্ত নম্বর ও সঠিক উত্তর সমান হলে এই চিহ্নিত কঠিন প্রশ্নগুলোর সঠিক উত্তর গণনা করে র‍্যাংক নির্ধারণ করা হবে।
+                                    </p>
+                                </div>
+                            </label>
 
                             {/* Options Editor (Only for MCQ Single or Multiple choice) */}
                             {(questionForm.question_type === 'single_choice' || questionForm.question_type === 'multiple_choice') && (

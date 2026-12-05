@@ -489,6 +489,7 @@ export interface ExamQuestion {
     question_type: 'single_choice' | 'multiple_choice' | 'written_paper' | 'fill_in_the_blank';
     marks: number;
     negative_marks?: number | null;
+    is_advanced?: boolean;
     attachment_url?: string | null;
     explanation?: string | null;
     order: number;
@@ -516,12 +517,14 @@ export interface ExamSubmission {
     user_id: number;
     started_at: string;
     submitted_at?: string | null;
+    completion_time_seconds?: number | null;
     total_marks: number;
     obtained_marks: number;
     total_questions: number;
     total_answered: number;
     total_skipped: number;
     total_correct: number;
+    advanced_correct_count?: number;
     total_wrong: number;
     negative_marks_deducted: number;
     status: 'in_progress' | 'submitted' | 'evaluated';

@@ -240,17 +240,33 @@ class OrderController extends Controller
         }
 
         if ($request->filled('search')) {
-            $search = $request->search;
+            $search = trim((string) $request->search);
             $query->where(function ($q) use ($search) {
                 $q->where('order_number', 'like', "%{$search}%")
                   ->orWhereHas('user', function ($uq) use ($search) {
                       $uq->where('name', 'like', "%{$search}%")
-                         ->orWhere('phone', 'like', "%{$search}%");
+                         ->orWhere('phone', 'like', "%{$search}%")
+                         ->orWhere('email', 'like', "%{$search}%");
+                  })
+                  ->orWhereHas('course', function ($cq) use ($search) {
+                      $cq->where('title', 'like', "%{$search}%");
+                  })
+                  ->orWhereHas('latestPayment', function ($pq) use ($search) {
+                      $pq->where('transaction_ref', 'like', "%{$search}%")
+                         ->orWhere('sender_phone', 'like', "%{$search}%");
                   });
             });
         }
 
-        $orders = $query->latest()->paginate($request->integer('per_page', 15));
+        $sort = $request->input('sort', 'latest');
+        if ($sort === 'oldest') {
+            $query->orderBy('created_at', 'asc')->orderBy('id', 'asc');
+        } else {
+            $query->orderBy('created_at', 'desc')->orderBy('id', 'desc');
+        }
+
+        $perPage = max(5, min(100, $request->integer('per_page', 15)));
+        $orders = $query->paginate($perPage);
 
         return response()->json($orders);
     }

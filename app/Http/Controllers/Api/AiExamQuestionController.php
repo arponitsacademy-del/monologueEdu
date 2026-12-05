@@ -334,6 +334,7 @@ Marks per question: {$marks}.";
                     'question_text' => (string) $q['question_text'],
                     'question_type' => $qType,
                     'marks' => (float) ($q['marks'] ?? $marks),
+                    'is_advanced' => $difficulty === 'hard',
                     'explanation' => (string) ($q['explanation'] ?? ''),
                     'options' => $options,
                     'correct_answers' => $correctAnswers,
@@ -371,6 +372,7 @@ Marks per question: {$marks}.";
             'questions.*.question_text' => ['required', 'string'],
             'questions.*.question_type' => ['required', 'string', 'in:single_choice,multiple_choice,fill_in_the_blank,written_paper'],
             'questions.*.marks' => ['required', 'numeric', 'min:0.1'],
+            'questions.*.is_advanced' => ['nullable', 'boolean'],
             'questions.*.explanation' => ['nullable', 'string'],
             'questions.*.attachment_url' => ['nullable', 'string'],
             'questions.*.options' => ['nullable', 'array'],
@@ -385,10 +387,12 @@ Marks per question: {$marks}.";
         foreach ($validated['questions'] as $qData) {
             $maxOrder++;
 
+            ExamQuestion::ensureMeritSchema();
             $question = $exam->questions()->create([
                 'question_text' => $qData['question_text'],
                 'question_type' => $qData['question_type'],
                 'marks' => (float) $qData['marks'],
+                'is_advanced' => (bool) ($qData['is_advanced'] ?? false),
                 'explanation' => $qData['explanation'] ?? null,
                 'attachment_url' => $qData['attachment_url'] ?? null,
                 'options' => in_array($qData['question_type'], ['written_paper', 'fill_in_the_blank']) ? null : ($qData['options'] ?? null),

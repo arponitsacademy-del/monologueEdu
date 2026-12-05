@@ -77,11 +77,11 @@ class ExamSubmissionController extends Controller
     public function getSubmissions(Request $request, Exam $exam): JsonResponse
     {
         $this->authorizeEvaluator($request->user(), $exam);
+        ExamQuestion::ensureMeritSchema();
 
         $query = ExamSubmission::where('exam_id', $exam->id)
             ->with(['user:id,name,email,phone', 'evaluator:id,name'])
-            ->orderByDesc('obtained_marks')
-            ->orderBy('submitted_at');
+            ->orderByMerit();
 
         if ($request->filled('search')) {
             $search = trim($request->search);
@@ -98,11 +98,13 @@ class ExamSubmissionController extends Controller
 
         $submissions = $query->paginate($request->integer('per_page', 20));
 
-        // Attach merit position
-        $submissions->getCollection()->transform(function ($sub, $idx) use ($submissions) {
-            $currentPage = $submissions->currentPage();
-            $perPage = $submissions->perPage();
-            $sub->merit_position = (($currentPage - 1) * $perPage) + $idx + 1;
+        // Attach true global merit position based on the 4-step Merit Ranking Policy
+        $rankMap = ExamSubmission::getMeritRankMap($exam->id);
+        $submissions->getCollection()->transform(function ($sub) use ($rankMap) {
+            $sub->merit_position = $rankMap[(int) $sub->id] ?? null;
+            if ($sub->completion_time_seconds === null) {
+                $sub->completion_time_seconds = $sub->getEffectiveCompletionTimeSeconds();
+            }
             return $sub;
         });
 
@@ -112,6 +114,7 @@ class ExamSubmissionController extends Controller
         $pendingCount = ExamSubmission::where('exam_id', $exam->id)->where('status', 'submitted')->count();
         $highestMarks = ExamSubmission::where('exam_id', $exam->id)->max('obtained_marks') ?? 0;
         $avgMarks = ExamSubmission::where('exam_id', $exam->id)->avg('obtained_marks') ?? 0;
+        $advancedQuestionsCount = ExamQuestion::where('exam_id', $exam->id)->where('is_advanced', true)->count();
 
         return response()->json([
             'exam' => $exam->load(['courses:id,title,slug', 'course:id,title,slug']),
@@ -122,6 +125,7 @@ class ExamSubmissionController extends Controller
                 'pending_count' => $pendingCount,
                 'highest_marks' => round($highestMarks, 2),
                 'average_marks' => round($avgMarks, 2),
+                'advanced_questions_count' => $advancedQuestionsCount,
             ],
         ]);
     }
@@ -182,11 +186,23 @@ class ExamSubmissionController extends Controller
         ]);
 
         DB::transaction(function () use ($validated, $submission, $user) {
+            ExamQuestion::ensureMeritSchema();
+
+            $answersWithQuestions = ExamSubmissionAnswer::where('submission_id', $submission->id)
+                ->with('question')
+                ->get()
+                ->keyBy('id');
+
             foreach ($validated['evaluations'] as $item) {
+                $existingAnswer = $answersWithQuestions->get($item['answer_id']);
                 $updateData = [
                     'marks_obtained' => $item['marks_obtained'],
                     'teacher_feedback' => $item['feedback'] ?? null,
                 ];
+
+                if ($existingAnswer && $existingAnswer->question && $existingAnswer->question->question_type === ExamQuestion::TYPE_WRITTEN_PAPER) {
+                    $updateData['is_correct'] = ((float) $item['marks_obtained']) > 0;
+                }
 
                 if (array_key_exists('attachments', $item) && is_array($item['attachments'])) {
                     $updateData['attachments'] = $item['attachments'];
@@ -197,12 +213,20 @@ class ExamSubmissionController extends Controller
                     ->update($updateData);
             }
 
-            // Recalculate total obtained marks
-            $totalMarksObtained = ExamSubmissionAnswer::where('submission_id', $submission->id)->sum('marks_obtained');
-            $finalScore = max(0, $totalMarksObtained - $submission->negative_marks_deducted);
+            // Recalculate total obtained marks, total_correct, and advanced_correct_count
+            $refreshedAnswers = ExamSubmissionAnswer::where('submission_id', $submission->id)
+                ->with('question:id,is_advanced')
+                ->get();
+
+            $totalMarksObtained = (float) $refreshedAnswers->sum('marks_obtained');
+            $finalScore = round($totalMarksObtained - (float) $submission->negative_marks_deducted, 2);
+            $totalCorrect = $refreshedAnswers->where('is_correct', true)->count();
+            $advancedCorrect = $refreshedAnswers->filter(fn($a) => $a->is_correct === true && $a->question && $a->question->is_advanced)->count();
 
             $submission->update([
                 'obtained_marks' => $finalScore,
+                'total_correct' => $totalCorrect,
+                'advanced_correct_count' => $advancedCorrect,
                 'status' => ExamSubmission::STATUS_EVALUATED,
                 'evaluated_by' => $user->id,
                 'evaluation_notes' => $validated['evaluation_notes'] ?? null,
@@ -351,6 +375,9 @@ class ExamSubmissionController extends Controller
         // Compute merit positions for each submission
         $submissions->getCollection()->transform(function ($sub) {
             $sub->merit_position = $sub->getMeritPosition();
+            if ($sub->completion_time_seconds === null) {
+                $sub->completion_time_seconds = $sub->getEffectiveCompletionTimeSeconds();
+            }
             $sub->total_participants = ExamSubmission::where('exam_id', $sub->exam_id)
                 ->whereIn('status', [ExamSubmission::STATUS_SUBMITTED, ExamSubmission::STATUS_EVALUATED])
                 ->count();
@@ -458,16 +485,23 @@ class ExamSubmissionController extends Controller
             $submissionsQuery->where('submitted_at', '>=', now()->startOfMonth());
         }
 
-        // 5. Aggregate student points
+        // 5. Aggregate student points with 4-step Merit Ranking Policy tie-breakers
+        ExamQuestion::ensureMeritSchema();
         $rankingsData = $submissionsQuery->select(
                 'user_id',
-                DB::raw('ROUND(SUM(obtained_marks), 1) as total_points'),
+                DB::raw('ROUND(SUM(obtained_marks), 2) as total_points'),
+                DB::raw('SUM(total_correct) as total_correct_answers'),
+                DB::raw('SUM(advanced_correct_count) as total_advanced_correct'),
+                DB::raw('SUM(COALESCE(completion_time_seconds, 0)) as total_completion_seconds'),
                 DB::raw('COUNT(id) as exams_count'),
                 DB::raw('MAX(submitted_at) as latest_submission_at')
             )
             ->groupBy('user_id')
             ->orderByDesc('total_points')
-            ->orderBy('latest_submission_at')
+            ->orderByDesc('total_correct_answers')
+            ->orderByDesc('total_advanced_correct')
+            ->orderBy('total_completion_seconds', 'asc')
+            ->orderBy('latest_submission_at', 'asc')
             ->with(['user:id,name,email,phone'])
             ->get();
 
@@ -485,6 +519,9 @@ class ExamSubmissionController extends Controller
                 'user_id' => $item->user_id,
                 'name' => $u ? $u->name : 'শিক্ষার্থী',
                 'total_points' => (float) $item->total_points,
+                'total_correct' => (int) ($item->total_correct_answers ?? 0),
+                'total_advanced_correct' => (int) ($item->total_advanced_correct ?? 0),
+                'total_completion_seconds' => (int) ($item->total_completion_seconds ?? 0),
                 'exams_count' => (int) $item->exams_count,
                 'is_current_user' => $isMe,
             ];
@@ -556,6 +593,7 @@ class ExamSubmissionController extends Controller
                 'question_text' => $q->question_text,
                 'question_type' => $q->question_type,
                 'marks' => (float) $q->marks,
+                'is_advanced' => (bool) ($q->is_advanced ?? false),
                 'attachment_url' => $q->attachment_url,
                 'explanation' => $q->explanation,
                 'options' => $q->options ?? [],
@@ -701,12 +739,14 @@ class ExamSubmissionController extends Controller
             ]);
         }
 
+        ExamQuestion::ensureMeritSchema();
         $allQuestions = $exam->questions()->get()->keyBy('id');
 
         $totalQuestions = $allQuestions->count();
         $totalAnswered = 0;
         $totalSkipped = 0;
         $totalCorrect = 0;
+        $advancedCorrectCount = 0;
         $totalWrong = 0;
         $negativeDeduction = 0;
         $autoMarksObtained = 0;
@@ -723,6 +763,7 @@ class ExamSubmissionController extends Controller
             &$totalAnswered,
             &$totalSkipped,
             &$totalCorrect,
+            &$advancedCorrectCount,
             &$totalWrong,
             &$negativeDeduction,
             &$autoMarksObtained,
@@ -777,6 +818,9 @@ class ExamSubmissionController extends Controller
 
                         if ($isCorrect) {
                             $totalCorrect++;
+                            if ($question->is_advanced) {
+                                $advancedCorrectCount++;
+                            }
                             $marksForThis = (float) $question->marks;
                             $autoMarksObtained += $marksForThis;
                             $submission->answers()->create([
@@ -823,6 +867,9 @@ class ExamSubmissionController extends Controller
 
                         if ($isCorrect) {
                             $totalCorrect++;
+                            if ($question->is_advanced) {
+                                $advancedCorrectCount++;
+                            }
                             $marksForThis = (float) $question->marks;
                             $autoMarksObtained += $marksForThis;
                             $submission->answers()->create([
@@ -851,23 +898,31 @@ class ExamSubmissionController extends Controller
                 }
             }
 
-            $finalObtained = max(0, $autoMarksObtained - $negativeDeduction);
+            // Net score after negative marking (Step 01 of Merit Ranking Policy)
+            $finalObtained = round($autoMarksObtained - $negativeDeduction, 2);
 
             // If exam has no written questions, it's fully evaluated instantly!
             $status = $hasWrittenPaper ? ExamSubmission::STATUS_SUBMITTED : ExamSubmission::STATUS_EVALUATED;
 
+            $submittedAt = now();
+            $completionTimeSeconds = $submission->started_at
+                ? max(0, (int) $submission->started_at->diffInSeconds($submittedAt, false))
+                : 0;
+
             $submission->update([
-                'submitted_at' => now(),
+                'submitted_at' => $submittedAt,
+                'completion_time_seconds' => $completionTimeSeconds,
                 'total_marks' => $exam->total_marks,
                 'obtained_marks' => $finalObtained,
                 'total_questions' => $totalQuestions,
                 'total_answered' => $totalAnswered,
                 'total_skipped' => $totalSkipped,
                 'total_correct' => $totalCorrect,
+                'advanced_correct_count' => $advancedCorrectCount,
                 'total_wrong' => $totalWrong,
                 'negative_marks_deducted' => $negativeDeduction,
                 'status' => $status,
-                'evaluated_at' => $hasWrittenPaper ? null : now(),
+                'evaluated_at' => $hasWrittenPaper ? null : $submittedAt,
             ]);
         });
 
@@ -885,6 +940,8 @@ class ExamSubmissionController extends Controller
                 'total_answered' => $submission->total_answered,
                 'total_skipped' => $submission->total_skipped,
                 'total_correct' => $submission->total_correct,
+                'advanced_correct_count' => $submission->advanced_correct_count,
+                'completion_time_seconds' => $submission->completion_time_seconds,
                 'total_wrong' => $submission->total_wrong,
                 'negative_marks_deducted' => $submission->negative_marks_deducted,
                 'merit_position' => $meritPosition,

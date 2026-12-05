@@ -90,6 +90,8 @@ export const StudentExamRoomPage: React.FC = () => {
                     total_answered: sub.total_answered,
                     total_skipped: sub.total_skipped,
                     total_correct: sub.total_correct,
+                    advanced_correct_count: sub.advanced_correct_count ?? 0,
+                    completion_time_seconds: sub.completion_time_seconds ?? null,
                     total_wrong: sub.total_wrong,
                     negative_marks_deducted: sub.negative_marks_deducted,
                     merit_position: sub.merit_position,
@@ -250,7 +252,7 @@ export const StudentExamRoomPage: React.FC = () => {
     // RESULT SCREEN (Instant MCQ evaluation + Merit Position + Complete Question Review)
     if (resultData) {
         const percentage = resultData.total_marks > 0
-            ? Math.round((resultData.obtained_marks / resultData.total_marks) * 100)
+            ? Math.max(0, Math.round((resultData.obtained_marks / resultData.total_marks) * 100))
             : 0;
 
         const reviewAnswers = (submission?.answers && submission.answers.length > 0)
@@ -381,7 +383,7 @@ export const StudentExamRoomPage: React.FC = () => {
                         )}
 
                         {/* Detailed Metrics Grid */}
-                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-6 print:mt-3">
+                        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 mt-6 print:mt-3">
                             <div className="p-3.5 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/40 print:p-2.5">
                                 <p className="text-xs text-emerald-700 dark:text-emerald-300 font-medium">Correct Answers</p>
                                 <p className="text-2xl font-bold text-emerald-700 dark:text-emerald-300 mt-0.5 print:text-lg">
@@ -407,6 +409,22 @@ export const StudentExamRoomPage: React.FC = () => {
                                 <p className="text-xs text-amber-700 dark:text-amber-300 font-medium">Negative Deduction</p>
                                 <p className="text-2xl font-bold text-amber-700 dark:text-amber-300 mt-0.5 print:text-lg">
                                     -{resultData.negative_marks_deducted}
+                                </p>
+                            </div>
+
+                            <div className="p-3.5 rounded-2xl bg-orange-50 dark:bg-orange-950/40 border border-orange-200 dark:border-orange-800/40 print:p-2.5">
+                                <p className="text-xs text-orange-700 dark:text-orange-300 font-medium">Advanced Correct</p>
+                                <p className="text-2xl font-bold text-orange-700 dark:text-orange-300 mt-0.5 print:text-lg">
+                                    {resultData.advanced_correct_count ?? 0}
+                                </p>
+                            </div>
+
+                            <div className="p-3.5 rounded-2xl bg-purple-50 dark:bg-purple-950/40 border border-purple-200 dark:border-purple-800/40 print:p-2.5">
+                                <p className="text-xs text-purple-700 dark:text-purple-300 font-medium">Completion Time</p>
+                                <p className="text-xl font-bold text-purple-700 dark:text-purple-300 mt-0.5 print:text-base font-mono">
+                                    {resultData.completion_time_seconds !== undefined && resultData.completion_time_seconds !== null
+                                        ? formatTime(resultData.completion_time_seconds)
+                                        : '—'}
                                 </p>
                             </div>
                         </div>
