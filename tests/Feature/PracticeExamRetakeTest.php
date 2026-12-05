@@ -175,10 +175,11 @@ class PracticeExamRetakeTest extends TestCase
         $this->assertGreaterThan(1000, $retakeStart->json('remaining_seconds'));
     }
 
-    public function test_course_builder_practice_exam_allows_retake_and_leaderboard_does_not_inflate(): void
+    public function test_course_builder_practice_exam_allows_retake_and_leaderboard_rules_for_live_vs_practice(): void
     {
         $admin = User::factory()->create(['role' => User::ROLE_ADMIN, 'phone' => '01700000003']);
-        $student = User::factory()->create(['role' => User::ROLE_STUDENT, 'phone' => '01733333333']);
+        $studentA = User::factory()->create(['name' => 'Live Taker', 'role' => User::ROLE_STUDENT, 'phone' => '01733333333']);
+        $studentB = User::factory()->create(['name' => 'Late Practice Taker', 'role' => User::ROLE_STUDENT, 'phone' => '01744444444']);
         $course = Course::create([
             'instructor_id' => $admin->id,
             'title' => 'Physics Batch',
@@ -187,12 +188,15 @@ class PracticeExamRetakeTest extends TestCase
             'is_free' => true,
             'status' => Course::STATUS_PUBLISHED,
         ]);
-        Enrollment::create([
-            'user_id' => $student->id,
-            'course_id' => $course->id,
-            'status' => Enrollment::STATUS_ACTIVE,
-        ]);
+        foreach ([$studentA, $studentB] as $stu) {
+            Enrollment::create([
+                'user_id' => $stu->id,
+                'course_id' => $course->id,
+                'status' => Enrollment::STATUS_ACTIVE,
+            ]);
+        }
 
+        // 1) Practice exam created via Course Builder allows retake and NEVER enters leaderboard
         Sanctum::actingAs($admin);
         $cbRes = $this->postJson("/api/builder/{$course->id}/exams/create", [
             'title' => 'Course Practice Quiz',
@@ -200,13 +204,12 @@ class PracticeExamRetakeTest extends TestCase
             'duration_minutes' => 10,
             'status' => 'published',
         ])->assertCreated();
-        $examId = $cbRes->json('exam.id');
-        $this->assertFalse((bool) $cbRes->json('exam.one_attempt_only'));
+        $practiceExam = Exam::findOrFail($cbRes->json('exam.id'));
+        $this->assertFalse((bool) $practiceExam->one_attempt_only);
 
-        $exam = Exam::findOrFail($examId);
-        $q = ExamQuestion::create([
-            'exam_id' => $exam->id,
-            'question_text' => 'Q1',
+        $pq = ExamQuestion::create([
+            'exam_id' => $practiceExam->id,
+            'question_text' => 'PQ1',
             'question_type' => ExamQuestion::TYPE_SINGLE_CHOICE,
             'marks' => 5,
             'order' => 1,
@@ -216,23 +219,115 @@ class PracticeExamRetakeTest extends TestCase
             ],
             'correct_answers' => ['1'],
         ]);
-        $exam->recalculateTotalMarks();
+        $practiceExam->recalculateTotalMarks();
 
-        Sanctum::actingAs($student);
-
-        // Take twice and score 5 both times
+        Sanctum::actingAs($studentA);
         for ($i = 0; $i < 2; $i++) {
-            $s = $this->getJson("/api/student/exams/{$exam->id}/start")->assertOk();
+            $s = $this->getJson("/api/student/exams/{$practiceExam->id}/start")->assertOk();
             $s->assertJsonPath('already_submitted', false);
-            $this->postJson("/api/student/exams/{$exam->id}/submit", [
+            $subRes = $this->postJson("/api/student/exams/{$practiceExam->id}/submit", [
                 'submission_id' => $s->json('submission.id'),
-                'answers' => [['question_id' => $q->id, 'student_answer' => ['1']]],
+                'answers' => [['question_id' => $pq->id, 'student_answer' => ['1']]],
             ])->assertOk();
+            $subRes->assertJsonPath('summary.attempt_type', ExamSubmission::ATTEMPT_PRACTICE)
+                ->assertJsonPath('summary.counts_for_leaderboard', false);
         }
 
-        // Leaderboard should count only 1 submission (5 points, not 10)
-        $lb = $this->getJson("/api/student/leaderboard?course_id={$course->id}&period=all")->assertOk();
-        $this->assertEquals(5.0, (float) $lb->json('current_user.total_points'));
-        $this->assertSame(1, (int) $lb->json('current_user.exams_count'));
+        $lbAfterPractice = $this->getJson("/api/student/leaderboard?course_id={$course->id}&period=all")->assertOk();
+        $this->assertSame(0, (int) $lbAfterPractice->json('total_participants'));
+        $this->assertEquals(0.0, (float) $lbAfterPractice->json('current_user.total_points'));
+
+        // 2) Live exam taken while LIVE enters leaderboard; after it expires into practice mode,
+        //    new attempts or retakes do NOT enter leaderboard, while earlier live takers stay!
+        Sanctum::actingAs($admin);
+        $liveCbRes = $this->postJson("/api/builder/{$course->id}/exams/create", [
+            'title' => 'Course Live Exam',
+            'exam_type' => 'live',
+            'duration_minutes' => 30,
+            'start_time' => now()->subMinutes(10)->toIso8601String(),
+            'end_time' => now()->addMinutes(20)->toIso8601String(),
+            'status' => 'published',
+        ])->assertCreated();
+        $liveExam = Exam::findOrFail($liveCbRes->json('exam.id'));
+
+        $lq1 = ExamQuestion::create([
+            'exam_id' => $liveExam->id,
+            'question_text' => 'LQ1',
+            'question_type' => ExamQuestion::TYPE_SINGLE_CHOICE,
+            'marks' => 5,
+            'order' => 1,
+            'options' => [['id' => '1', 'text' => 'A'], ['id' => '2', 'text' => 'B']],
+            'correct_answers' => ['1'],
+        ]);
+        $lq2 = ExamQuestion::create([
+            'exam_id' => $liveExam->id,
+            'question_text' => 'LQ2',
+            'question_type' => ExamQuestion::TYPE_SINGLE_CHOICE,
+            'marks' => 5,
+            'order' => 2,
+            'options' => [['id' => '1', 'text' => 'A'], ['id' => '2', 'text' => 'B']],
+            'correct_answers' => ['1'],
+        ]);
+        $liveExam->recalculateTotalMarks();
+
+        // Student A takes the live exam while it is live and scores 5/10
+        Sanctum::actingAs($studentA);
+        $liveStartA = $this->getJson("/api/student/exams/{$liveExam->id}/start")->assertOk();
+        $liveSubmitA = $this->postJson("/api/student/exams/{$liveExam->id}/submit", [
+            'submission_id' => $liveStartA->json('submission.id'),
+            'answers' => [
+                ['question_id' => $lq1->id, 'student_answer' => ['1']],
+                ['question_id' => $lq2->id, 'student_answer' => ['2']],
+            ],
+        ])->assertOk();
+        $liveSubmitA->assertJsonPath('summary.attempt_type', ExamSubmission::ATTEMPT_LIVE)
+            ->assertJsonPath('summary.counts_for_leaderboard', true)
+            ->assertJsonPath('summary.merit_position', 1);
+
+        // Live exam expires and transitions to practice mode
+        $liveExam->update(['end_time' => now()->subMinute()]);
+
+        // Student A retakes it in practice mode and scores 10/10
+        $practiceRetakeA = $this->getJson("/api/student/exams/{$liveExam->id}/start")->assertOk();
+        $practiceRetakeA->assertJsonPath('already_submitted', false);
+        $retakeSubmitA = $this->postJson("/api/student/exams/{$liveExam->id}/submit", [
+            'submission_id' => $practiceRetakeA->json('submission.id'),
+            'answers' => [
+                ['question_id' => $lq1->id, 'student_answer' => ['1']],
+                ['question_id' => $lq2->id, 'student_answer' => ['1']],
+            ],
+        ])->assertOk();
+        $retakeSubmitA->assertJsonPath('summary.attempt_type', ExamSubmission::ATTEMPT_PRACTICE)
+            ->assertJsonPath('summary.counts_for_leaderboard', false)
+            ->assertJsonPath('summary.merit_position', null);
+
+        // Student B takes the expired live exam for the first time in practice mode and scores 10/10
+        Sanctum::actingAs($studentB);
+        $practiceStartB = $this->getJson("/api/student/exams/{$liveExam->id}/start")->assertOk();
+        $practiceStartB->assertJsonPath('already_submitted', false);
+        $practiceSubmitB = $this->postJson("/api/student/exams/{$liveExam->id}/submit", [
+            'submission_id' => $practiceStartB->json('submission.id'),
+            'answers' => [
+                ['question_id' => $lq1->id, 'student_answer' => ['1']],
+                ['question_id' => $lq2->id, 'student_answer' => ['1']],
+            ],
+        ])->assertOk();
+        $practiceSubmitB->assertJsonPath('summary.attempt_type', ExamSubmission::ATTEMPT_PRACTICE)
+            ->assertJsonPath('summary.counts_for_leaderboard', false)
+            ->assertJsonPath('summary.merit_position', null);
+
+        // Leaderboard still has ONLY Student A with their original live score (5.0), and NEVER Student B!
+        Sanctum::actingAs($studentA);
+        $lbFinalA = $this->getJson("/api/student/leaderboard?course_id={$course->id}&period=all")->assertOk();
+        $this->assertSame(1, (int) $lbFinalA->json('total_participants'));
+        $this->assertSame($studentA->id, (int) $lbFinalA->json('leaderboard.0.user_id'));
+        $this->assertEquals(5.0, (float) $lbFinalA->json('leaderboard.0.total_points'));
+        $this->assertEquals(5.0, (float) $lbFinalA->json('current_user.total_points'));
+
+        Sanctum::actingAs($studentB);
+        $lbFinalB = $this->getJson("/api/student/leaderboard?course_id={$course->id}&period=all")->assertOk();
+        $this->assertNull($lbFinalB->json('current_user.rank'));
+        $this->assertEquals(0.0, (float) $lbFinalB->json('current_user.total_points'));
+        $this->assertSame(0, (int) $lbFinalB->json('current_user.exams_count'));
     }
 }

@@ -104,6 +104,7 @@ class ExamActivityLog extends Model
                     'verified_by' => fn (Blueprint $t) => $t->unsignedBigInteger('verified_by')->nullable(),
                     'verified_at' => fn (Blueprint $t) => $t->timestamp('verified_at')->nullable(),
                     'verification_notes' => fn (Blueprint $t) => $t->text('verification_notes')->nullable(),
+                    'attempt_type' => fn (Blueprint $t) => $t->string('attempt_type', 20)->default('practice'),
                 ];
 
                 foreach ($subCols as $col => $adder) {
@@ -149,6 +150,39 @@ class ExamActivityLog extends Model
                 $nextBatch = ((int) DB::table('migrations')->max('batch')) + 1;
                 DB::table('migrations')->insert([
                     'migration' => $migrationName,
+                    'batch' => $nextBatch,
+                ]);
+            }
+
+            // One-time self-healing backfill for attempt_type on historical submissions
+            $attemptMigrationName = '2026_12_06_000002_add_attempt_type_to_exam_submissions_table';
+            if (
+                Schema::hasTable('migrations')
+                && Schema::hasTable('exam_submissions')
+                && Schema::hasColumn('exam_submissions', 'attempt_type')
+                && Schema::hasTable('exams')
+                && ! DB::table('migrations')->where('migration', $attemptMigrationName)->exists()
+            ) {
+                $liveSubIds = DB::table('exam_submissions')
+                    ->join('exams', 'exams.id', '=', 'exam_submissions.exam_id')
+                    ->where('exams.exam_type', Exam::TYPE_LIVE)
+                    ->where(function ($q) {
+                        $q->whereNull('exams.end_time')
+                          ->orWhereColumn('exam_submissions.started_at', '<=', 'exams.end_time');
+                    })
+                    ->pluck('exam_submissions.id');
+
+                if ($liveSubIds->isNotEmpty()) {
+                    foreach ($liveSubIds->chunk(500) as $chunk) {
+                        DB::table('exam_submissions')
+                            ->whereIn('id', $chunk->all())
+                            ->update(['attempt_type' => ExamSubmission::ATTEMPT_LIVE]);
+                    }
+                }
+
+                $nextBatch = ((int) DB::table('migrations')->max('batch')) + 1;
+                DB::table('migrations')->insert([
+                    'migration' => $attemptMigrationName,
                     'batch' => $nextBatch,
                 ]);
             }

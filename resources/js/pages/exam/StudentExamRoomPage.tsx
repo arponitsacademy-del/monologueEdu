@@ -359,6 +359,7 @@ export const StudentExamRoomPage: React.FC = () => {
                     verification_status: sub.verification_status ?? 'verified',
                     require_admin_verification: Boolean(res.data.exam?.require_admin_verification),
                     can_retake: Boolean(res.data.exam?.can_retake ?? res.data.can_retake),
+                    attempt_type: (sub as any).attempt_type ?? 'practice',
                 });
                 return;
             }
@@ -708,12 +709,17 @@ export const StudentExamRoomPage: React.FC = () => {
                                     <XCircle className="w-5 h-5" />
                                     <span>অসদুপায়ের কারণে ফলাফল বাতিল (Disqualified)</span>
                                 </div>
-                            ) : (
+                            ) : resultData.merit_position ? (
                                 <div className="inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-gradient-to-r from-amber-500/10 via-purple-500/10 to-sky-500/10 border border-amber-300 dark:border-amber-800/60 print:bg-amber-50 print:border-amber-300">
                                     <Award className="w-5 h-5 text-amber-500" />
                                     <span className="text-sm font-bold text-slate-800 dark:text-slate-100">
-                                        Your Rank (Merit Position): <span className="text-amber-600 dark:text-amber-400 text-lg">#{resultData.merit_position ?? '—'}</span>
+                                        Your Rank (Merit Position): <span className="text-amber-600 dark:text-amber-400 text-lg">#{resultData.merit_position}</span>
                                     </span>
+                                </div>
+                            ) : (
+                                <div className="inline-flex items-center gap-2 px-4 py-2 rounded-2xl bg-purple-50 dark:bg-purple-950/50 border border-purple-200 dark:border-purple-800 text-purple-700 dark:text-purple-300 text-xs font-bold">
+                                    <RotateCcw className="w-4 h-4" />
+                                    <span>প্র্যাকটিস মোড — এই ফলাফল লিডারবোর্ডে যুক্ত হয় না</span>
                                 </div>
                             )}
 

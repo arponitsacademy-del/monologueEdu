@@ -19,6 +19,13 @@ class ExamSubmission extends Model
     public const VERIFICATION_FLAGGED = 'flagged';
     public const VERIFICATION_DISQUALIFIED = 'disqualified';
 
+    public const ATTEMPT_LIVE = 'live';
+    public const ATTEMPT_PRACTICE = 'practice';
+
+    protected $attributes = [
+        'attempt_type' => self::ATTEMPT_PRACTICE,
+    ];
+
     protected $fillable = [
         'exam_id',
         'user_id',
@@ -39,6 +46,7 @@ class ExamSubmission extends Model
         'total_wrong',
         'negative_marks_deducted',
         'status',
+        'attempt_type',
         'auto_submitted',
         'auto_submit_reason',
         'exam_session_token',
@@ -183,21 +191,26 @@ class ExamSubmission extends Model
 
     /**
      * Build a complete [submission_id => rank] map for an exam following the 4-step Merit Ranking Policy.
-     * Automatically excludes disqualified submissions.
+     * Automatically excludes disqualified submissions and practice attempts on live exams.
      */
     public static function getMeritRankMap(int $examId): array
     {
         ExamQuestion::ensureMeritSchema();
         ExamActivityLog::ensureAntiCheatingSchema();
 
-        $orderedIds = static::where('exam_id', $examId)
+        $exam = Exam::find($examId);
+        $query = static::where('exam_id', $examId)
             ->whereIn('status', [self::STATUS_SUBMITTED, self::STATUS_EVALUATED])
             ->where(function ($q) {
                 $q->whereNull('verification_status')
                   ->orWhere('verification_status', '!=', self::VERIFICATION_DISQUALIFIED);
-            })
-            ->orderByMerit()
-            ->pluck('id');
+            });
+
+        if ($exam && $exam->isLiveExam()) {
+            $query->where('attempt_type', self::ATTEMPT_LIVE);
+        }
+
+        $orderedIds = $query->orderByMerit()->pluck('id');
 
         $rankMap = [];
         foreach ($orderedIds as $index => $submissionId) {
@@ -209,7 +222,7 @@ class ExamSubmission extends Model
 
     /**
      * Calculate student's merit position among all eligible submitted/evaluated submissions.
-     * Returns 0 if disqualified.
+     * Returns 0 if disqualified or if it is a practice-mode attempt on a live exam.
      */
     public function getMeritPosition(): int
     {
@@ -217,6 +230,10 @@ class ExamSubmission extends Model
         ExamActivityLog::ensureAntiCheatingSchema();
 
         if ($this->verification_status === self::VERIFICATION_DISQUALIFIED) {
+            return 0;
+        }
+
+        if ($this->exam && $this->exam->isLiveExam() && ($this->attempt_type ?? self::ATTEMPT_PRACTICE) !== self::ATTEMPT_LIVE) {
             return 0;
         }
 

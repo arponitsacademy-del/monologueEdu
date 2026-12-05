@@ -117,10 +117,12 @@ class ExamSubmissionController extends Controller
 
         $submissions = $query->paginate($request->integer('per_page', 20));
 
-        // Attach true global merit position based on the 4-step Merit Ranking Policy (excludes disqualified)
+        // Attach true global merit position based on the 4-step Merit Ranking Policy (excludes disqualified & practice attempts on live exams)
         $rankMap = ExamSubmission::getMeritRankMap($exam->id);
-        $submissions->getCollection()->transform(function ($sub) use ($rankMap) {
-            $sub->merit_position = $sub->verification_status === ExamSubmission::VERIFICATION_DISQUALIFIED
+        $isLiveExam = $exam->isLiveExam();
+        $submissions->getCollection()->transform(function ($sub) use ($rankMap, $isLiveExam) {
+            $isExcludedFromLiveMerit = $isLiveExam && ($sub->attempt_type ?? ExamSubmission::ATTEMPT_PRACTICE) !== ExamSubmission::ATTEMPT_LIVE;
+            $sub->merit_position = ($sub->verification_status === ExamSubmission::VERIFICATION_DISQUALIFIED || $isExcludedFromLiveMerit)
                 ? null
                 : ($rankMap[(int) $sub->id] ?? null);
             if ($sub->completion_time_seconds === null) {
@@ -508,7 +510,7 @@ class ExamSubmissionController extends Controller
             ->whereIn('status', [ExamSubmission::STATUS_SUBMITTED, ExamSubmission::STATUS_EVALUATED])
             ->with([
                 'exam' => function ($q) {
-                    $q->select('id', 'title', 'total_marks', 'duration_minutes', 'has_negative_marking', 'negative_marks')
+                    $q->select('id', 'title', 'exam_type', 'total_marks', 'duration_minutes', 'has_negative_marking', 'negative_marks')
                       ->with(['courses:id,title,slug']);
                 },
                 'evaluator:id,name',
@@ -526,12 +528,13 @@ class ExamSubmissionController extends Controller
 
         // Compute merit positions for each submission
         $submissions->getCollection()->transform(function ($sub) {
-            $sub->merit_position = $sub->getMeritPosition();
+            $sub->merit_position = $sub->exam ? $this->resolveMeritPosition($sub, $sub->exam) : $sub->getMeritPosition();
             if ($sub->completion_time_seconds === null) {
                 $sub->completion_time_seconds = $sub->getEffectiveCompletionTimeSeconds();
             }
             $sub->total_participants = ExamSubmission::where('exam_id', $sub->exam_id)
                 ->whereIn('status', [ExamSubmission::STATUS_SUBMITTED, ExamSubmission::STATUS_EVALUATED])
+                ->when($sub->exam && $sub->exam->isLiveExam(), fn($q) => $q->where('attempt_type', ExamSubmission::ATTEMPT_LIVE))
                 ->count();
             return $sub;
         });
@@ -608,13 +611,17 @@ class ExamSubmissionController extends Controller
             }
         }
 
-        // 3. Find published exams for this course or all enrolled courses
+        // 3. Find published LIVE exams for this course or all enrolled courses
+        // Practice exams never appear on the leaderboard; expired live exams remain here only for
+        // historical attempts taken while the exam was still live (attempt_type = 'live').
+        ExamActivityLog::ensureAntiCheatingSchema();
         if ($selectedCourseId && $selectedCourseId !== 'all') {
             $examIds = Exam::where(function ($q) use ($selectedCourseId) {
                     $q->where('course_id', $selectedCourseId)
                       ->orWhereHas('courses', fn($cq) => $cq->where('courses.id', $selectedCourseId));
                 })
                 ->where('status', Exam::STATUS_PUBLISHED)
+                ->where('exam_type', Exam::TYPE_LIVE)
                 ->pluck('id');
         } else {
             $enrolledIds = collect($enrolledCourses)->pluck('id')->filter()->toArray();
@@ -623,13 +630,14 @@ class ExamSubmissionController extends Controller
                       ->orWhereHas('courses', fn($cq) => $cq->whereIn('courses.id', $enrolledIds));
                 })
                 ->where('status', Exam::STATUS_PUBLISHED)
+                ->where('exam_type', Exam::TYPE_LIVE)
                 ->pluck('id');
         }
 
-        // 4. Time period filter ('week' | 'month' | 'all')
-        ExamActivityLog::ensureAntiCheatingSchema();
+        // 4. Time period filter ('week' | 'month' | 'all') — strictly only live attempts!
         $period = $request->input('period', 'week'); // default to 'week' like in the design!
         $submissionsQuery = ExamSubmission::whereIn('exam_id', $examIds)
+            ->where('attempt_type', ExamSubmission::ATTEMPT_LIVE)
             ->whereIn('status', [ExamSubmission::STATUS_SUBMITTED, ExamSubmission::STATUS_EVALUATED])
             ->where(function ($q) {
                 $q->whereNull('verification_status')
@@ -771,9 +779,10 @@ class ExamSubmissionController extends Controller
             ];
         });
 
-        $submission->merit_position = $submission->getMeritPosition();
+        $submission->merit_position = $this->resolveMeritPosition($submission, $exam);
         $totalParticipants = ExamSubmission::where('exam_id', $submission->exam_id)
             ->whereIn('status', [ExamSubmission::STATUS_SUBMITTED, ExamSubmission::STATUS_EVALUATED])
+            ->when($exam->isLiveExam(), fn($q) => $q->where('attempt_type', ExamSubmission::ATTEMPT_LIVE))
             ->count();
 
         return response()->json([
@@ -846,9 +855,7 @@ class ExamSubmissionController extends Controller
                 ->first();
 
             if ($existing) {
-                $existing->merit_position = $existing->verification_status === ExamSubmission::VERIFICATION_DISQUALIFIED
-                    ? null
-                    : $existing->getMeritPosition();
+                $existing->merit_position = $this->resolveMeritPosition($existing, $exam);
                 return response()->json([
                     'already_submitted' => true,
                     'can_retake' => false,
@@ -965,6 +972,9 @@ class ExamSubmissionController extends Controller
                 'total_marks' => $exam->total_marks,
                 'total_questions' => $allQuestions->count(),
                 'status' => ExamSubmission::STATUS_IN_PROGRESS,
+                'attempt_type' => $exam->effective_type === Exam::TYPE_LIVE
+                    ? ExamSubmission::ATTEMPT_LIVE
+                    : ExamSubmission::ATTEMPT_PRACTICE,
                 'exam_session_token' => $sessionTokenHash,
                 'start_ip' => $request->ip(),
                 'start_user_agent' => substr((string) ($request->userAgent() ?: ''), 0, 500),
@@ -973,9 +983,7 @@ class ExamSubmissionController extends Controller
 
         // If already submitted (race condition guard)
         if ($submission->status !== ExamSubmission::STATUS_IN_PROGRESS) {
-            $submission->merit_position = $submission->verification_status === ExamSubmission::VERIFICATION_DISQUALIFIED
-                ? null
-                : $submission->getMeritPosition();
+            $submission->merit_position = $this->resolveMeritPosition($submission, $exam);
             return response()->json([
                 'already_submitted' => true,
                 'submission' => $submission->load(['answers.question', 'verifier:id,name']),
@@ -1001,9 +1009,7 @@ class ExamSubmissionController extends Controller
                 autoSubmitted: true,
                 autoSubmitReason: 'time_expired'
             );
-            $submission->merit_position = $submission->verification_status === ExamSubmission::VERIFICATION_DISQUALIFIED
-                ? null
-                : $submission->getMeritPosition();
+            $submission->merit_position = $this->resolveMeritPosition($submission, $exam);
 
             return response()->json([
                 'already_submitted' => true,
@@ -1181,10 +1187,8 @@ class ExamSubmissionController extends Controller
                 autoSubmitted: true,
                 autoSubmitReason: 'time_expired'
             );
-            $finalSub->load(['answers.question', 'exam:id,title,total_marks,has_negative_marking,negative_marks,require_admin_verification']);
-            $meritPosition = $finalSub->verification_status === ExamSubmission::VERIFICATION_DISQUALIFIED
-                ? null
-                : $finalSub->getMeritPosition();
+            $finalSub->load(['answers.question', 'exam:id,title,exam_type,total_marks,has_negative_marking,negative_marks,require_admin_verification']);
+            $meritPosition = $this->resolveMeritPosition($finalSub, $exam);
             $finalSub->merit_position = $meritPosition;
 
             return response()->json([
@@ -1273,6 +1277,24 @@ class ExamSubmissionController extends Controller
     }
 
     /**
+     * Resolve merit position for display: returns null for disqualified submissions
+     * and for practice-mode attempts on live exams.
+     */
+    protected function resolveMeritPosition(ExamSubmission $submission, Exam $exam): ?int
+    {
+        if ($submission->verification_status === ExamSubmission::VERIFICATION_DISQUALIFIED) {
+            return null;
+        }
+
+        if ($exam->isLiveExam() && ($submission->attempt_type ?? ExamSubmission::ATTEMPT_PRACTICE) !== ExamSubmission::ATTEMPT_LIVE) {
+            return null;
+        }
+
+        $pos = $submission->getMeritPosition();
+        return $pos > 0 ? $pos : null;
+    }
+
+    /**
      * Build consistent student submission summary response.
      */
     protected function buildSubmissionSummary(ExamSubmission $submission, Exam $exam, ?int $meritPosition): array
@@ -1297,6 +1319,8 @@ class ExamSubmissionController extends Controller
             'verification_status' => $submission->verification_status ?? ExamSubmission::VERIFICATION_VERIFIED,
             'require_admin_verification' => (bool) ($exam->require_admin_verification ?? false),
             'can_retake' => $exam->allowsRetake(),
+            'attempt_type' => $submission->attempt_type ?? ExamSubmission::ATTEMPT_PRACTICE,
+            'counts_for_leaderboard' => $exam->isLiveExam() && ($submission->attempt_type ?? ExamSubmission::ATTEMPT_PRACTICE) === ExamSubmission::ATTEMPT_LIVE,
         ];
     }
 
@@ -1331,9 +1355,7 @@ class ExamSubmissionController extends Controller
                     ->first();
 
                 if ($alreadyFinalized) {
-                    $meritPosition = $alreadyFinalized->verification_status === ExamSubmission::VERIFICATION_DISQUALIFIED
-                        ? null
-                        : $alreadyFinalized->getMeritPosition();
+                    $meritPosition = $this->resolveMeritPosition($alreadyFinalized, $exam);
                     $alreadyFinalized->merit_position = $meritPosition;
 
                     return response()->json([
@@ -1353,9 +1375,7 @@ class ExamSubmissionController extends Controller
                     ->first();
 
                 if ($targetedSub && $targetedSub->status !== ExamSubmission::STATUS_IN_PROGRESS) {
-                    $meritPosition = $targetedSub->verification_status === ExamSubmission::VERIFICATION_DISQUALIFIED
-                        ? null
-                        : $targetedSub->getMeritPosition();
+                    $meritPosition = $this->resolveMeritPosition($targetedSub, $exam);
                     $targetedSub->merit_position = $meritPosition;
 
                     return response()->json([
@@ -1383,6 +1403,9 @@ class ExamSubmissionController extends Controller
                     'expires_at' => $this->proctoringService->calculateServerExpiresAt($exam, $startedAt),
                     'total_marks' => $exam->total_marks,
                     'status' => ExamSubmission::STATUS_IN_PROGRESS,
+                    'attempt_type' => $exam->effective_type === Exam::TYPE_LIVE
+                        ? ExamSubmission::ATTEMPT_LIVE
+                        : ExamSubmission::ATTEMPT_PRACTICE,
                     'start_ip' => $request->ip(),
                     'start_user_agent' => substr((string) ($request->userAgent() ?: ''), 0, 500),
                 ]);
@@ -1433,10 +1456,8 @@ class ExamSubmissionController extends Controller
                 autoSubmitReason: $autoSubmitReason
             );
 
-            $submission->load(['answers.question', 'exam:id,title,total_marks,has_negative_marking,negative_marks,require_admin_verification']);
-            $meritPosition = $submission->verification_status === ExamSubmission::VERIFICATION_DISQUALIFIED
-                ? null
-                : $submission->getMeritPosition();
+            $submission->load(['answers.question', 'exam:id,title,exam_type,total_marks,has_negative_marking,negative_marks,require_admin_verification']);
+            $meritPosition = $this->resolveMeritPosition($submission, $exam);
             $submission->merit_position = $meritPosition;
 
             return response()->json([
