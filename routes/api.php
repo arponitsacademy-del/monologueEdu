@@ -41,6 +41,7 @@ use App\Http\Controllers\Api\ShurjopayController;
 use App\Http\Controllers\Api\BkashController;
 use App\Http\Controllers\Api\AdminRoleController;
 use App\Http\Controllers\Api\AdminManualEnrollmentController;
+use App\Http\Controllers\Api\MobileAppController;
 use App\Models\Course;
 use App\Models\LessonComment;
 use Illuminate\Http\Request;
@@ -64,6 +65,7 @@ Route::get('courses/{slug}', [PublicCourseController::class, 'show']);
 Route::get('categories', [PublicCourseController::class, 'categories']);
 Route::get('bundles/featured', [AdminBundleController::class, 'publicBundles']);
 Route::get('settings', [WebsiteSettingsController::class, 'getSettings']);
+Route::get('mobile/config', [MobileAppController::class, 'config']);
 Route::get('pages/{slug}', [PublicPageController::class, 'show']);
 Route::get('affiliate/check-code/{code}', [AffiliateStudentController::class, 'checkCode']);
 Route::get('teachers/featured', [TeacherPublicController::class, 'getFeaturedTeachers']);
@@ -107,6 +109,10 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('notifications/unread-count', [NotificationController::class, 'unreadCount']);
     Route::post('notifications/{id}/read', [NotificationController::class, 'markAsRead']);
     Route::post('notifications/read-all', [NotificationController::class, 'markAllAsRead']);
+
+    // Mobile App Push Tokens
+    Route::post('mobile/push-tokens', [MobileAppController::class, 'registerPushToken']);
+    Route::delete('mobile/push-tokens', [MobileAppController::class, 'unregisterPushToken']);
 
     // Enrollments & Learning
     Route::post('courses/{course}/enroll-free', [EnrollmentController::class, 'enrollFree']);
@@ -404,6 +410,8 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::put('website-settings/footer', [WebsiteSettingsController::class, 'updateFooterSettings']);
         Route::put('website-settings/manual-payment', [WebsiteSettingsController::class, 'updateManualPaymentSettings']);
         Route::put('website-settings/plyr', [WebsiteSettingsController::class, 'updatePlyrSettings']);
+        Route::put('website-settings/mobile-app', [MobileAppController::class, 'updateMobileSettings']);
+        Route::post('mobile/push-broadcast', [MobileAppController::class, 'sendPushBroadcast']);
 
         // Website & Database Backup + Scheduled Google Drive Auto-Backup (WPvivid-style)
         Route::prefix('backups')->group(function () {

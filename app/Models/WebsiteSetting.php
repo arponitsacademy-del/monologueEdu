@@ -26,6 +26,7 @@ class WebsiteSetting extends Model
         'bkash_settings',
         'openai_settings',
         'plyr_settings',
+        'mobile_app_settings',
     ];
 
     protected $casts = [
@@ -36,7 +37,26 @@ class WebsiteSetting extends Model
         'bkash_settings' => 'array',
         'openai_settings' => 'array',
         'plyr_settings' => 'array',
+        'mobile_app_settings' => 'array',
     ];
+
+    public static function defaultMobileAppSettings(): array
+    {
+        return [
+            'android_in_app_checkout' => true,
+            'ios_in_app_checkout' => false,
+            'min_android_version' => '1.0.0',
+            'latest_android_version' => '1.0.0',
+            'android_store_url' => 'https://monologueedu.com',
+            'min_ios_version' => '1.0.0',
+            'latest_ios_version' => '1.0.0',
+            'ios_store_url' => 'https://monologueedu.com',
+            'maintenance_mode' => false,
+            'maintenance_message' => 'অ্যাপটি বর্তমানে আপডেট হচ্ছে। কিছুক্ষণ পর আবার চেষ্টা করুন।',
+            'support_whatsapp' => '',
+            'website_url' => 'https://monologueedu.com',
+        ];
+    }
 
     public function getLogoUrlAttribute($value): ?string
     {

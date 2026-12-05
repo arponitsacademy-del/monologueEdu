@@ -26,3 +26,4 @@ Thumbs.db
 .ftp-deploy-sync-state.json
 *.zip
 *.sql
+/mobile
