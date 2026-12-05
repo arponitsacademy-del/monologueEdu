@@ -52,7 +52,8 @@ export const StudentExamRoomPage: React.FC = () => {
 
     // Anti-Cheating & Proctoring State
     const [securityConfig, setSecurityConfig] = useState({
-        one_attempt_only: true,
+        one_attempt_only: false,
+        can_retake: true,
         require_phone_verification: false,
         randomize_questions: true,
         randomize_options: true,
@@ -112,6 +113,7 @@ export const StudentExamRoomPage: React.FC = () => {
         try {
             setSubmitting(true);
             const res = await apiClient.post(`/student/exams/${examId}/submit`, {
+                submission_id: submission?.id || null,
                 answers: buildAnswersPayload(),
                 auto_submitted: autoSubmitted,
                 auto_submit_reason: autoSubmitReason || null,
@@ -128,7 +130,7 @@ export const StudentExamRoomPage: React.FC = () => {
         } finally {
             setSubmitting(false);
         }
-    }, [examId, buildAnswersPayload]);
+    }, [examId, submission?.id, buildAnswersPayload]);
 
     // 1-second local tick synced to authoritative server timer; auto-submits immediately at 00:00
     useEffect(() => {
@@ -356,6 +358,7 @@ export const StudentExamRoomPage: React.FC = () => {
                     is_flagged_suspicious: Boolean(sub.is_flagged_suspicious),
                     verification_status: sub.verification_status ?? 'verified',
                     require_admin_verification: Boolean(res.data.exam?.require_admin_verification),
+                    can_retake: Boolean(res.data.exam?.can_retake ?? res.data.can_retake),
                 });
                 return;
             }
@@ -822,6 +825,25 @@ export const StudentExamRoomPage: React.FC = () => {
 
                         {/* Action Buttons (Hidden on Print) */}
                         <div className="mt-8 flex flex-wrap items-center justify-center gap-3 print:hidden">
+                            {Boolean(resultData.can_retake ?? exam?.can_retake ?? securityConfig.can_retake) && (
+                                <button
+                                    type="button"
+                                    onClick={async () => {
+                                        setResultData(null);
+                                        setSubmission(null);
+                                        setAnswersState({});
+                                        setIsTimeUp(false);
+                                        setProctorWarning(null);
+                                        setTabSwitchCount(0);
+                                        autoSubmitTriggeredRef.current = false;
+                                        await startOrResumeExam();
+                                    }}
+                                    className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-all flex items-center gap-2 shadow-md shadow-emerald-600/20 cursor-pointer"
+                                >
+                                    <RotateCcw className="w-4 h-4" />
+                                    <span>Retake Practice Exam</span>
+                                </button>
+                            )}
                             <Link
                                 to="/student/exams"
                                 className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition-all flex items-center gap-2 shadow-md shadow-indigo-600/20"

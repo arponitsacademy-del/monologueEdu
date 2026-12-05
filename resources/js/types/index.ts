@@ -463,6 +463,9 @@ export interface Exam {
     negative_marks: number;
     duration_minutes: number;
     status: 'draft' | 'published' | 'archived';
+    exam_type?: 'practice' | 'live';
+    effective_type?: 'practice' | 'live';
+    can_retake?: boolean;
     start_time?: string | null;
     end_time?: string | null;
     one_attempt_only?: boolean;

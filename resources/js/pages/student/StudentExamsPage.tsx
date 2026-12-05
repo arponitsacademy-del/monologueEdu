@@ -29,7 +29,8 @@ import {
     Calendar,
     User,
     PlayCircle,
-    ArrowRight
+    ArrowRight,
+    RotateCcw
 } from 'lucide-react';
 
 interface AvailableExam {
@@ -57,6 +58,9 @@ interface AvailableExam {
     is_enrolled: boolean;
     is_upcoming: boolean;
     is_expired: boolean;
+    one_attempt_only?: boolean;
+    can_retake?: boolean;
+    attempts_count?: number;
     has_submitted: boolean;
     in_progress: boolean;
     submission?: {
@@ -611,23 +615,25 @@ export const StudentExamsPage: React.FC = () => {
                                                         </span>
                                                     </div>
 
-                                                    <div className="flex items-center gap-2">
-                                                        {exam.submission?.id && (
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => handleOpenReviewById(exam.submission!.id)}
-                                                                className="inline-flex items-center gap-1 px-3 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold rounded-xl transition-colors cursor-pointer"
-                                                            >
-                                                                <Eye className="w-3.5 h-3.5" /> Review
-                                                            </button>
-                                                        )}
-                                                        <Link
-                                                            to={`/exams/${exam.id}/take`}
-                                                            className="inline-flex items-center gap-1 px-3 py-2 bg-white hover:bg-gray-100 text-gray-700 border border-gray-200 text-xs font-bold rounded-xl transition-colors shadow-2xs"
-                                                        >
-                                                            Retake
-                                                        </Link>
-                                                    </div>
+                                                     <div className="flex items-center gap-2">
+                                                         {exam.submission?.id && (
+                                                             <button
+                                                                 type="button"
+                                                                 onClick={() => handleOpenReviewById(exam.submission!.id)}
+                                                                 className="inline-flex items-center gap-1 px-3 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold rounded-xl transition-colors cursor-pointer"
+                                                             >
+                                                                 <Eye className="w-3.5 h-3.5" /> Review
+                                                             </button>
+                                                         )}
+                                                         {(exam.can_retake ?? ((exam.effective_type ?? exam.exam_type ?? 'practice') === 'practice' || exam.is_live_expired)) && (
+                                                             <Link
+                                                                 to={`/exams/${exam.id}/take`}
+                                                                 className="inline-flex items-center gap-1 px-3 py-2 bg-white hover:bg-gray-100 text-gray-700 border border-gray-200 text-xs font-bold rounded-xl transition-colors shadow-2xs"
+                                                             >
+                                                                 <RotateCcw className="w-3.5 h-3.5" /> Retake
+                                                             </Link>
+                                                         )}
+                                                     </div>
                                                 </>
                                             ) : exam.in_progress ? (
                                                 <Link

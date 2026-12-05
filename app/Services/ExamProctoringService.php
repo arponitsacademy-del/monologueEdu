@@ -36,7 +36,12 @@ class ExamProctoringService
         $durationMinutes = max(1, (int) ($exam->duration_minutes ?: 30));
         $deadline = $startedAt->copy()->addMinutes($durationMinutes);
 
-        if ($exam->isLiveExam() && $exam->end_time && $exam->end_time->lt($deadline)) {
+        if (
+            $exam->isLiveExam()
+            && $exam->end_time
+            && $exam->end_time->gt($startedAt)
+            && $exam->end_time->lt($deadline)
+        ) {
             $deadline = $exam->end_time->copy();
         }
 

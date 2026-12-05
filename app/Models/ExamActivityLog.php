@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 class ExamActivityLog extends Model
@@ -66,7 +67,7 @@ class ExamActivityLog extends Model
 
             if (Schema::hasTable('exams')) {
                 $examCols = [
-                    'one_attempt_only' => fn (Blueprint $t) => $t->boolean('one_attempt_only')->default(true),
+                    'one_attempt_only' => fn (Blueprint $t) => $t->boolean('one_attempt_only')->default(false),
                     'require_phone_verification' => fn (Blueprint $t) => $t->boolean('require_phone_verification')->default(false),
                     'randomize_questions' => fn (Blueprint $t) => $t->boolean('randomize_questions')->default(true),
                     'randomize_options' => fn (Blueprint $t) => $t->boolean('randomize_options')->default(true),
@@ -128,6 +129,28 @@ class ExamActivityLog extends Model
                     $table->timestamp('occurred_at')->useCurrent();
                     $table->timestamps();
                 });
+            }
+
+            // One-time self-healing backfill for practice exams created under legacy default(true)
+            $migrationName = '2026_12_06_000001_allow_retake_for_practice_exams';
+            if (
+                Schema::hasTable('migrations')
+                && Schema::hasTable('exams')
+                && Schema::hasColumn('exams', 'one_attempt_only')
+                && ! DB::table('migrations')->where('migration', $migrationName)->exists()
+            ) {
+                DB::table('exams')
+                    ->where(function ($q) {
+                        $q->where('exam_type', Exam::TYPE_PRACTICE)
+                          ->orWhereNull('exam_type');
+                    })
+                    ->update(['one_attempt_only' => false]);
+
+                $nextBatch = ((int) DB::table('migrations')->max('batch')) + 1;
+                DB::table('migrations')->insert([
+                    'migration' => $migrationName,
+                    'batch' => $nextBatch,
+                ]);
             }
 
             static::$schemaEnsured = true;

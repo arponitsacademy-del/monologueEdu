@@ -182,7 +182,9 @@ class ExamController extends Controller
         $validated['has_negative_marking'] = (bool) ($validated['has_negative_marking'] ?? false);
         $validated['negative_marks'] = $validated['has_negative_marking'] ? ($validated['negative_marks'] ?? 0) : 0;
         $validated['total_marks'] = $validated['total_marks'] ?? 0;
-        $validated['one_attempt_only'] = array_key_exists('one_attempt_only', $validated) ? (bool) $validated['one_attempt_only'] : true;
+        $validated['one_attempt_only'] = array_key_exists('one_attempt_only', $validated)
+            ? (bool) $validated['one_attempt_only']
+            : ($validated['exam_type'] === Exam::TYPE_LIVE);
         $validated['require_phone_verification'] = (bool) ($validated['require_phone_verification'] ?? false);
         $validated['randomize_questions'] = array_key_exists('randomize_questions', $validated) ? (bool) $validated['randomize_questions'] : true;
         $validated['randomize_options'] = array_key_exists('randomize_options', $validated) ? (bool) $validated['randomize_options'] : true;
@@ -258,6 +260,11 @@ class ExamController extends Controller
 
         $validated['has_negative_marking'] = (bool) ($validated['has_negative_marking'] ?? false);
         $validated['negative_marks'] = $validated['has_negative_marking'] ? ($validated['negative_marks'] ?? 0) : 0;
+        if (array_key_exists('one_attempt_only', $validated)) {
+            $validated['one_attempt_only'] = (bool) $validated['one_attempt_only'];
+        } elseif (isset($validated['exam_type']) && $validated['exam_type'] !== $exam->exam_type) {
+            $validated['one_attempt_only'] = $validated['exam_type'] === Exam::TYPE_LIVE;
+        }
 
         $exam->update($validated);
         $exam->load(['courses:id,title,slug', 'course:id,title,slug']);

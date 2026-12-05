@@ -143,7 +143,12 @@ class ExamSubmission extends Model
 
         if ($this->started_at && $this->exam) {
             $deadline = $this->started_at->copy()->addMinutes(max(1, (int) $this->exam->duration_minutes));
-            if ($this->exam->isLiveExam() && $this->exam->end_time && $this->exam->end_time->lt($deadline)) {
+            if (
+                $this->exam->isLiveExam()
+                && $this->exam->end_time
+                && $this->exam->end_time->gt($this->started_at)
+                && $this->exam->end_time->lt($deadline)
+            ) {
                 $deadline = $this->exam->end_time->copy();
             }
             return max(0, (int) now()->diffInSeconds($deadline, false));

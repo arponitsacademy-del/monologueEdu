@@ -455,7 +455,11 @@ export const StudentDashboardPage: React.FC = () => {
                                                         : 'bg-sky-50 hover:bg-sky-600 hover:text-white text-sky-700'
                                                 }`}
                                             >
-                                                {exam.is_live_active ? 'অংশ নিন' : 'শুরু'}
+                                                {exam.is_live_active
+                                                    ? 'অংশ নিন'
+                                                    : exam.has_submitted
+                                                        ? (exam.can_retake ? 'পুনরায় দিন' : 'ফলাফল')
+                                                        : 'শুরু'}
                                             </Link>
                                         </div>
                                     );

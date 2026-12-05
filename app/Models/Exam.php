@@ -19,6 +19,11 @@ class Exam extends Model
     public const TYPE_PRACTICE = 'practice';
     public const TYPE_LIVE = 'live';
 
+    protected $attributes = [
+        'exam_type' => self::TYPE_PRACTICE,
+        'one_attempt_only' => false,
+    ];
+
     protected $fillable = [
         'course_id',
         'created_by',
@@ -67,6 +72,7 @@ class Exam extends Model
         'is_live_active',
         'is_live_upcoming',
         'is_live_expired',
+        'can_retake',
     ];
 
     public static function booted(): void
@@ -166,5 +172,24 @@ class Exam extends Model
     public function getIsLiveExpiredAttribute(): bool
     {
         return $this->isLiveExpired();
+    }
+
+    /**
+     * Whether students are allowed to retake this exam.
+     * Practice exams and expired live exams (which auto-transition to practice mode)
+     * allow retakes unless one_attempt_only is explicitly enforced on a non-expired exam.
+     */
+    public function allowsRetake(): bool
+    {
+        if ($this->isLiveExam() && $this->isLiveExpired()) {
+            return true;
+        }
+
+        return ! (bool) $this->one_attempt_only;
+    }
+
+    public function getCanRetakeAttribute(): bool
+    {
+        return $this->allowsRetake();
     }
 }

@@ -43,7 +43,7 @@ export const ExamFormPage: React.FC = () => {
         status: 'published',
         start_time: '',
         end_time: '',
-        one_attempt_only: true,
+        one_attempt_only: false,
         require_phone_verification: false,
         randomize_questions: true,
         randomize_options: true,
@@ -83,7 +83,7 @@ export const ExamFormPage: React.FC = () => {
                 status: data.status || 'published',
                 start_time: data.start_time ? data.start_time.substring(0, 16) : '',
                 end_time: data.end_time ? data.end_time.substring(0, 16) : '',
-                one_attempt_only: data.one_attempt_only !== undefined ? Boolean(data.one_attempt_only) : true,
+                one_attempt_only: data.one_attempt_only !== undefined ? Boolean(data.one_attempt_only) : (data.exam_type === 'live'),
                 require_phone_verification: Boolean(data.require_phone_verification),
                 randomize_questions: data.randomize_questions !== undefined ? Boolean(data.randomize_questions) : true,
                 randomize_options: data.randomize_options !== undefined ? Boolean(data.randomize_options) : true,
@@ -250,7 +250,7 @@ export const ExamFormPage: React.FC = () => {
                                 name="exam_type"
                                 value="practice"
                                 checked={formData.exam_type === 'practice'}
-                                onChange={() => setFormData({ ...formData, exam_type: 'practice' })}
+                                onChange={() => setFormData({ ...formData, exam_type: 'practice', one_attempt_only: false })}
                                 className="mt-1 text-sky-600 focus:ring-sky-500"
                             />
                             <div>
@@ -271,7 +271,7 @@ export const ExamFormPage: React.FC = () => {
                                 name="exam_type"
                                 value="live"
                                 checked={formData.exam_type === 'live'}
-                                onChange={() => setFormData({ ...formData, exam_type: 'live' })}
+                                onChange={() => setFormData({ ...formData, exam_type: 'live', one_attempt_only: true })}
                                 className="mt-1 text-amber-600 focus:ring-amber-500"
                             />
                             <div>
@@ -465,7 +465,7 @@ export const ExamFormPage: React.FC = () => {
                             />
                             <div>
                                 <div className="font-bold text-slate-900 dark:text-white">One Account, One Attempt</div>
-                                <div className="text-[11px] text-slate-500">একটি অ্যাকাউন্ট থেকে মাত্র একবার পরীক্ষা দেওয়া যাবে।</div>
+                                <div className="text-[11px] text-slate-500">একটি অ্যাকাউন্ট থেকে মাত্র একবার পরীক্ষা দেওয়া যাবে (Practice Exam-এ Retake অনুমতির জন্য এটি Off রাখুন)।</div>
                             </div>
                         </label>
 

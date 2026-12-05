@@ -388,6 +388,7 @@ class ExamSubmissionController extends Controller
     public function studentAvailableExams(Request $request): JsonResponse
     {
         $this->ensureExamTypeColumn();
+        ExamActivityLog::ensureAntiCheatingSchema();
         $user = $request->user();
 
         // Enrolled courses of the student
@@ -411,18 +412,27 @@ class ExamSubmissionController extends Controller
 
         $exams = $query->latest()->get();
 
-        // Get user's existing submissions keyBy exam_id
+        // Get user's latest completed submission per exam_id and total completed attempt counts
         $submissions = ExamSubmission::where('user_id', $user->id)
             ->whereIn('status', [ExamSubmission::STATUS_SUBMITTED, ExamSubmission::STATUS_EVALUATED])
+            ->orderBy('submitted_at', 'asc')
+            ->orderBy('id', 'asc')
             ->get()
             ->keyBy('exam_id');
+
+        $attemptCounts = ExamSubmission::where('user_id', $user->id)
+            ->whereIn('status', [ExamSubmission::STATUS_SUBMITTED, ExamSubmission::STATUS_EVALUATED])
+            ->selectRaw('exam_id, COUNT(*) as attempts_count')
+            ->groupBy('exam_id')
+            ->pluck('attempts_count', 'exam_id');
 
         $inProgress = ExamSubmission::where('user_id', $user->id)
             ->where('status', ExamSubmission::STATUS_IN_PROGRESS)
+            ->orderBy('id', 'asc')
             ->get()
             ->keyBy('exam_id');
 
-        $formatted = $exams->map(function ($exam) use ($enrolledCourseIds, $submissions, $inProgress, $user) {
+        $formatted = $exams->map(function ($exam) use ($enrolledCourseIds, $submissions, $attemptCounts, $inProgress, $user) {
             $linkedCourseIds = $exam->courses->pluck('id')->toArray();
             if ($exam->course_id && !in_array($exam->course_id, $linkedCourseIds)) {
                 $linkedCourseIds[] = $exam->course_id;
@@ -466,6 +476,9 @@ class ExamSubmissionController extends Controller
                 'is_live_expired' => $isLiveExpired,
                 'is_upcoming' => $isLiveUpcoming,
                 'is_expired' => $isLiveExpired,
+                'one_attempt_only' => (bool) ($exam->one_attempt_only ?? false),
+                'can_retake' => $exam->allowsRetake(),
+                'attempts_count' => (int) ($attemptCounts->get($exam->id) ?? 0),
                 'has_submitted' => $submission !== null,
                 'in_progress' => $activeSubmission !== null,
                 'submission' => $submission ? [
@@ -630,8 +643,15 @@ class ExamSubmissionController extends Controller
         }
 
         // 5. Aggregate student points with 4-step Merit Ranking Policy tie-breakers
+        // Count at most one (first) submission per (exam_id, user_id) so practice retakes cannot inflate leaderboard points
         ExamQuestion::ensureMeritSchema();
-        $rankingsData = $submissionsQuery->select(
+        $firstSubmissionIds = (clone $submissionsQuery)
+            ->selectRaw('MIN(id) as id')
+            ->groupBy('exam_id', 'user_id')
+            ->pluck('id');
+
+        $rankingsData = ExamSubmission::whereIn('id', $firstSubmissionIds)
+            ->select(
                 'user_id',
                 DB::raw('ROUND(SUM(obtained_marks), 2) as total_points'),
                 DB::raw('SUM(total_correct) as total_correct_answers'),
@@ -815,21 +835,27 @@ class ExamSubmissionController extends Controller
             ], 403);
         }
 
-        // Feature 1: One Account, One Attempt (check completed submission)
-        $existing = ExamSubmission::where('exam_id', $exam->id)
-            ->where('user_id', $user->id)
-            ->whereIn('status', [ExamSubmission::STATUS_SUBMITTED, ExamSubmission::STATUS_EVALUATED])
-            ->first();
+        $canRetake = $exam->allowsRetake();
 
-        if ($existing) {
-            $existing->merit_position = $existing->verification_status === ExamSubmission::VERIFICATION_DISQUALIFIED
-                ? null
-                : $existing->getMeritPosition();
-            return response()->json([
-                'already_submitted' => true,
-                'submission' => $existing->load(['answers.question', 'verifier:id,name']),
-                'exam' => $exam->load(['courses:id,title', 'course:id,title']),
-            ]);
+        // Feature 1: One Account, One Attempt (only when retake is NOT allowed)
+        if (! $canRetake) {
+            $existing = ExamSubmission::where('exam_id', $exam->id)
+                ->where('user_id', $user->id)
+                ->whereIn('status', [ExamSubmission::STATUS_SUBMITTED, ExamSubmission::STATUS_EVALUATED])
+                ->latest('id')
+                ->first();
+
+            if ($existing) {
+                $existing->merit_position = $existing->verification_status === ExamSubmission::VERIFICATION_DISQUALIFIED
+                    ? null
+                    : $existing->getMeritPosition();
+                return response()->json([
+                    'already_submitted' => true,
+                    'can_retake' => false,
+                    'submission' => $existing->load(['answers.question', 'verifier:id,name']),
+                    'exam' => $exam->load(['courses:id,title', 'course:id,title']),
+                ]);
+            }
         }
 
         $currentToken = $user->currentAccessToken();
@@ -846,12 +872,16 @@ class ExamSubmissionController extends Controller
             ->select('id', 'exam_id', 'question_text', 'question_type', 'marks', 'attachment_url', 'options', 'order')
             ->get();
 
-        // Atomic create-or-resume inside transaction to guarantee One Account, One Attempt
-        $submission = DB::transaction(function () use ($exam, $user, $allQuestions, $sessionTokenHash, $request) {
-            $existingSub = ExamSubmission::where('exam_id', $exam->id)
-                ->where('user_id', $user->id)
-                ->lockForUpdate()
-                ->first();
+        // Atomic create-or-resume inside transaction
+        $submission = DB::transaction(function () use ($exam, $user, $allQuestions, $sessionTokenHash, $request, $canRetake) {
+            $subQuery = ExamSubmission::where('exam_id', $exam->id)
+                ->where('user_id', $user->id);
+
+            if ($canRetake) {
+                $subQuery->where('status', ExamSubmission::STATUS_IN_PROGRESS);
+            }
+
+            $existingSub = $subQuery->latest('id')->lockForUpdate()->first();
 
             if ($existingSub) {
                 // Backfill server expires_at if missing on legacy in-progress row
@@ -1039,7 +1069,8 @@ class ExamSubmissionController extends Controller
             'remaining_seconds' => $submission->getServerRemainingSeconds(),
             'draft_answers' => $submission->draft_answers ?? [],
             'security_config' => [
-                'one_attempt_only' => (bool) ($exam->one_attempt_only ?? true),
+                'one_attempt_only' => ! $canRetake,
+                'can_retake' => $canRetake,
                 'require_phone_verification' => (bool) ($exam->require_phone_verification ?? false),
                 'randomize_questions' => (bool) ($exam->randomize_questions ?? true),
                 'randomize_options' => (bool) ($exam->randomize_options ?? true),
@@ -1062,11 +1093,14 @@ class ExamSubmissionController extends Controller
         $submission = ExamSubmission::where('exam_id', $exam->id)
             ->where('user_id', $user->id)
             ->where('status', ExamSubmission::STATUS_IN_PROGRESS)
+            ->latest('id')
             ->first();
 
         if (! $submission) {
             $completed = ExamSubmission::where('exam_id', $exam->id)
                 ->where('user_id', $user->id)
+                ->whereIn('status', [ExamSubmission::STATUS_SUBMITTED, ExamSubmission::STATUS_EVALUATED])
+                ->latest('id')
                 ->first();
 
             return response()->json([
@@ -1190,6 +1224,7 @@ class ExamSubmissionController extends Controller
         $submission = ExamSubmission::where('exam_id', $exam->id)
             ->where('user_id', $user->id)
             ->where('status', ExamSubmission::STATUS_IN_PROGRESS)
+            ->latest('id')
             ->first();
 
         if (! $submission) {
@@ -1261,6 +1296,7 @@ class ExamSubmissionController extends Controller
             'is_flagged_suspicious' => (bool) ($submission->is_flagged_suspicious ?? false),
             'verification_status' => $submission->verification_status ?? ExamSubmission::VERIFICATION_VERIFIED,
             'require_admin_verification' => (bool) ($exam->require_admin_verification ?? false),
+            'can_retake' => $exam->allowsRetake(),
         ];
     }
 
@@ -1275,6 +1311,7 @@ class ExamSubmissionController extends Controller
             $user = $request->user();
 
             $validated = $request->validate([
+                'submission_id' => ['nullable', 'integer'],
                 'answers' => ['present', 'array'],
                 'answers.*.question_id' => ['required', 'integer', 'exists:exam_questions,id'],
                 'answers.*.student_answer' => ['nullable'],
@@ -1283,29 +1320,58 @@ class ExamSubmissionController extends Controller
                 'auto_submit_reason' => ['nullable', 'string', 'max:60'],
             ]);
 
-            // One Account, One Attempt guard
-            $alreadyFinalized = ExamSubmission::where('exam_id', $exam->id)
-                ->where('user_id', $user->id)
-                ->whereIn('status', [ExamSubmission::STATUS_SUBMITTED, ExamSubmission::STATUS_EVALUATED])
-                ->first();
+            $canRetake = $exam->allowsRetake();
 
-            if ($alreadyFinalized) {
-                $meritPosition = $alreadyFinalized->verification_status === ExamSubmission::VERIFICATION_DISQUALIFIED
-                    ? null
-                    : $alreadyFinalized->getMeritPosition();
-                $alreadyFinalized->merit_position = $meritPosition;
+            // One Account, One Attempt guard (only when retake is NOT allowed)
+            if (! $canRetake) {
+                $alreadyFinalized = ExamSubmission::where('exam_id', $exam->id)
+                    ->where('user_id', $user->id)
+                    ->whereIn('status', [ExamSubmission::STATUS_SUBMITTED, ExamSubmission::STATUS_EVALUATED])
+                    ->latest('id')
+                    ->first();
 
-                return response()->json([
-                    'message' => 'Exam already submitted. Only one attempt per account is allowed.',
-                    'already_submitted' => true,
-                    'submission' => $alreadyFinalized->load('answers.question'),
-                    'summary' => $this->buildSubmissionSummary($alreadyFinalized, $exam, $meritPosition),
-                ]);
+                if ($alreadyFinalized) {
+                    $meritPosition = $alreadyFinalized->verification_status === ExamSubmission::VERIFICATION_DISQUALIFIED
+                        ? null
+                        : $alreadyFinalized->getMeritPosition();
+                    $alreadyFinalized->merit_position = $meritPosition;
+
+                    return response()->json([
+                        'message' => 'Exam already submitted. Only one attempt per account is allowed.',
+                        'already_submitted' => true,
+                        'submission' => $alreadyFinalized->load('answers.question'),
+                        'summary' => $this->buildSubmissionSummary($alreadyFinalized, $exam, $meritPosition),
+                    ]);
+                }
+            }
+
+            // Double-submit guard when submission_id is supplied for an already finalized attempt
+            if (! empty($validated['submission_id'])) {
+                $targetedSub = ExamSubmission::where('id', (int) $validated['submission_id'])
+                    ->where('exam_id', $exam->id)
+                    ->where('user_id', $user->id)
+                    ->first();
+
+                if ($targetedSub && $targetedSub->status !== ExamSubmission::STATUS_IN_PROGRESS) {
+                    $meritPosition = $targetedSub->verification_status === ExamSubmission::VERIFICATION_DISQUALIFIED
+                        ? null
+                        : $targetedSub->getMeritPosition();
+                    $targetedSub->merit_position = $meritPosition;
+
+                    return response()->json([
+                        'message' => 'This exam attempt was already submitted.',
+                        'already_submitted' => true,
+                        'submission' => $targetedSub->load('answers.question'),
+                        'summary' => $this->buildSubmissionSummary($targetedSub, $exam, $meritPosition),
+                    ]);
+                }
             }
 
             $submission = ExamSubmission::where('exam_id', $exam->id)
                 ->where('user_id', $user->id)
                 ->where('status', ExamSubmission::STATUS_IN_PROGRESS)
+                ->when(! empty($validated['submission_id']), fn($q) => $q->where('id', (int) $validated['submission_id']))
+                ->latest('id')
                 ->first();
 
             if (! $submission) {
