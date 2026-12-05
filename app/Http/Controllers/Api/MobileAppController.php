@@ -32,6 +32,10 @@ class MobileAppController extends Controller
 
         $bkashSettings = is_array($settings->bkash_settings) ? $settings->bkash_settings : [];
         $shurjopaySettings = is_array($settings->shurjopay_settings) ? $settings->shurjopay_settings : [];
+        $plyrSettings = array_merge(
+            WebsiteSetting::defaultPlyrSettings(),
+            is_array($settings->plyr_settings) ? $settings->plyr_settings : []
+        );
 
         return response()->json([
             'site_name' => $settings->site_name ?: 'Monologue Edu',
@@ -42,6 +46,7 @@ class MobileAppController extends Controller
             'contact_email' => $settings->contact_email,
             'contact_phone' => $settings->contact_phone,
             'mobile' => $mobileConfig,
+            'plyr_settings' => $plyrSettings,
             'payments' => [
                 'manual_enabled' => (bool) ($manualPayment['enabled'] ?? true),
                 'manual_settings' => $manualPayment,
