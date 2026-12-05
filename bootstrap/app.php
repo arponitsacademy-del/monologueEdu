@@ -1,5 +1,6 @@
 <?php
 
+use App\Console\Commands\AutoSubmitExpiredExamsCommand;
 use App\Console\Commands\RunScheduledBackupCommand;
 use App\Http\Middleware\RoleMiddleware;
 use Illuminate\Foundation\Application;
@@ -16,6 +17,7 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withCommands([
         __DIR__.'/../app/Console/Commands',
         RunScheduledBackupCommand::class,
+        AutoSubmitExpiredExamsCommand::class,
     ])
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->alias([

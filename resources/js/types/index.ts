@@ -461,6 +461,14 @@ export interface Exam {
     status: 'draft' | 'published' | 'archived';
     start_time?: string | null;
     end_time?: string | null;
+    one_attempt_only?: boolean;
+    require_phone_verification?: boolean;
+    randomize_questions?: boolean;
+    randomize_options?: boolean;
+    enforce_single_device?: boolean;
+    detect_tab_switching?: boolean;
+    max_tab_switches?: number;
+    require_admin_verification?: boolean;
     questions_count?: number;
     submissions_count?: number;
     course?: {
@@ -511,11 +519,25 @@ export interface ExamSubmissionAnswer {
     question?: ExamQuestion;
 }
 
+export interface ExamActivityLog {
+    id: number;
+    exam_id: number;
+    submission_id: number;
+    user_id: number;
+    event_type: string;
+    severity: 'low' | 'medium' | 'high' | 'critical';
+    details?: Record<string, any> | null;
+    ip_address?: string | null;
+    user_agent?: string | null;
+    occurred_at: string;
+}
+
 export interface ExamSubmission {
     id: number;
     exam_id: number;
     user_id: number;
     started_at: string;
+    expires_at?: string | null;
     submitted_at?: string | null;
     completion_time_seconds?: number | null;
     total_marks: number;
@@ -528,7 +550,16 @@ export interface ExamSubmission {
     total_wrong: number;
     negative_marks_deducted: number;
     status: 'in_progress' | 'submitted' | 'evaluated';
-    merit_position?: number;
+    auto_submitted?: boolean;
+    auto_submit_reason?: string | null;
+    tab_switch_count?: number;
+    suspicious_events_count?: number;
+    is_flagged_suspicious?: boolean;
+    verification_status?: 'pending' | 'verified' | 'flagged' | 'disqualified';
+    verified_by?: number | null;
+    verified_at?: string | null;
+    verification_notes?: string | null;
+    merit_position?: number | null;
     evaluated_by?: number | null;
     evaluation_notes?: string | null;
     evaluated_at?: string | null;
@@ -538,12 +569,18 @@ export interface ExamSubmission {
         name: string;
         email: string;
         phone?: string;
+        phone_verified_at?: string | null;
     };
     evaluator?: {
         id: number;
         name: string;
     };
+    verifier?: {
+        id: number;
+        name: string;
+    };
     answers?: ExamSubmissionAnswer[];
+    activity_logs?: ExamActivityLog[];
     exam?: Exam;
 }
 

@@ -3,13 +3,16 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\AuditLog;
 use App\Models\Course;
 use App\Models\Enrollment;
 use App\Models\Exam;
+use App\Models\ExamActivityLog;
 use App\Models\ExamQuestion;
 use App\Models\ExamSubmission;
 use App\Models\ExamSubmissionAnswer;
 use App\Models\User;
+use App\Services\ExamProctoringService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -19,6 +22,9 @@ use Illuminate\Support\Str;
 
 class ExamSubmissionController extends Controller
 {
+    public function __construct(
+        protected ExamProctoringService $proctoringService
+    ) {}
     protected function ensureExamTypeColumn(): void
     {
         if (Schema::hasTable('exams') && !Schema::hasColumn('exams', 'exam_type')) {
@@ -78,9 +84,14 @@ class ExamSubmissionController extends Controller
     {
         $this->authorizeEvaluator($request->user(), $exam);
         ExamQuestion::ensureMeritSchema();
+        ExamActivityLog::ensureAntiCheatingSchema();
+
+        // Auto-submit any expired in-progress attempts before displaying merit list
+        $this->proctoringService->autoSubmitExpiredSubmissions($exam->id);
 
         $query = ExamSubmission::where('exam_id', $exam->id)
-            ->with(['user:id,name,email,phone', 'evaluator:id,name'])
+            ->whereIn('status', [ExamSubmission::STATUS_SUBMITTED, ExamSubmission::STATUS_EVALUATED])
+            ->with(['user:id,name,email,phone,phone_verified_at', 'evaluator:id,name', 'verifier:id,name'])
             ->orderByMerit();
 
         if ($request->filled('search')) {
@@ -96,12 +107,22 @@ class ExamSubmissionController extends Controller
             $query->where('status', $request->status);
         }
 
+        if ($request->filled('verification_status')) {
+            $query->where('verification_status', $request->verification_status);
+        }
+
+        if ($request->boolean('flagged_only')) {
+            $query->where('is_flagged_suspicious', true);
+        }
+
         $submissions = $query->paginate($request->integer('per_page', 20));
 
-        // Attach true global merit position based on the 4-step Merit Ranking Policy
+        // Attach true global merit position based on the 4-step Merit Ranking Policy (excludes disqualified)
         $rankMap = ExamSubmission::getMeritRankMap($exam->id);
         $submissions->getCollection()->transform(function ($sub) use ($rankMap) {
-            $sub->merit_position = $rankMap[(int) $sub->id] ?? null;
+            $sub->merit_position = $sub->verification_status === ExamSubmission::VERIFICATION_DISQUALIFIED
+                ? null
+                : ($rankMap[(int) $sub->id] ?? null);
             if ($sub->completion_time_seconds === null) {
                 $sub->completion_time_seconds = $sub->getEffectiveCompletionTimeSeconds();
             }
@@ -109,12 +130,19 @@ class ExamSubmissionController extends Controller
         });
 
         // Statistics summary
-        $totalSubmissions = ExamSubmission::where('exam_id', $exam->id)->count();
-        $evaluatedCount = ExamSubmission::where('exam_id', $exam->id)->where('status', 'evaluated')->count();
-        $pendingCount = ExamSubmission::where('exam_id', $exam->id)->where('status', 'submitted')->count();
-        $highestMarks = ExamSubmission::where('exam_id', $exam->id)->max('obtained_marks') ?? 0;
-        $avgMarks = ExamSubmission::where('exam_id', $exam->id)->avg('obtained_marks') ?? 0;
+        $baseCompleted = ExamSubmission::where('exam_id', $exam->id)
+            ->whereIn('status', [ExamSubmission::STATUS_SUBMITTED, ExamSubmission::STATUS_EVALUATED]);
+
+        $totalSubmissions = (clone $baseCompleted)->count();
+        $evaluatedCount = (clone $baseCompleted)->where('status', 'evaluated')->count();
+        $pendingCount = (clone $baseCompleted)->where('status', 'submitted')->count();
+        $highestMarks = (clone $baseCompleted)->where('verification_status', '!=', ExamSubmission::VERIFICATION_DISQUALIFIED)->max('obtained_marks') ?? 0;
+        $avgMarks = (clone $baseCompleted)->where('verification_status', '!=', ExamSubmission::VERIFICATION_DISQUALIFIED)->avg('obtained_marks') ?? 0;
         $advancedQuestionsCount = ExamQuestion::where('exam_id', $exam->id)->where('is_advanced', true)->count();
+        $flaggedCount = (clone $baseCompleted)->where('is_flagged_suspicious', true)->count();
+        $verifiedCount = (clone $baseCompleted)->where('verification_status', ExamSubmission::VERIFICATION_VERIFIED)->count();
+        $pendingVerificationCount = (clone $baseCompleted)->where('verification_status', ExamSubmission::VERIFICATION_PENDING)->count();
+        $disqualifiedCount = (clone $baseCompleted)->where('verification_status', ExamSubmission::VERIFICATION_DISQUALIFIED)->count();
 
         return response()->json([
             'exam' => $exam->load(['courses:id,title,slug', 'course:id,title,slug']),
@@ -126,15 +154,20 @@ class ExamSubmissionController extends Controller
                 'highest_marks' => round($highestMarks, 2),
                 'average_marks' => round($avgMarks, 2),
                 'advanced_questions_count' => $advancedQuestionsCount,
+                'flagged_count' => $flaggedCount,
+                'verified_count' => $verifiedCount,
+                'pending_verification_count' => $pendingVerificationCount,
+                'disqualified_count' => $disqualifiedCount,
             ],
         ]);
     }
 
     /**
-     * Get specific submission details for teacher evaluation
+     * Get specific submission details for teacher evaluation & anti-cheating verification
      */
     public function getSubmissionDetails(Request $request, Exam $exam, ExamSubmission $submission): JsonResponse
     {
+        ExamActivityLog::ensureAntiCheatingSchema();
         $user = $request->user();
 
         // Student can view their own; Teacher/Admin can view any
@@ -150,18 +183,124 @@ class ExamSubmissionController extends Controller
             abort(404, 'Submission does not match exam.');
         }
 
-        $submission->load([
-            'user:id,name,email,phone',
+        $relations = [
+            'user:id,name,email,phone,phone_verified_at',
             'evaluator:id,name',
+            'verifier:id,name',
             'answers.question',
-        ]);
+        ];
+        if ($user->role !== User::ROLE_STUDENT) {
+            $relations[] = 'activityLogs';
+        }
 
-        $submission->merit_position = $submission->getMeritPosition();
+        $submission->load($relations);
+
+        $submission->merit_position = $submission->verification_status === ExamSubmission::VERIFICATION_DISQUALIFIED
+            ? null
+            : $submission->getMeritPosition();
 
         return response()->json([
             'exam' => $exam,
             'submission' => $submission,
         ]);
+    }
+
+    /**
+     * Admin / Teacher verifies, flags, or disqualifies an exam result (Admin Result Verification)
+     */
+    public function verifySubmission(Request $request, Exam $exam, ExamSubmission $submission): JsonResponse
+    {
+        ExamActivityLog::ensureAntiCheatingSchema();
+        $user = $request->user();
+        $this->authorizeEvaluator($user, $exam);
+
+        if ($submission->exam_id !== $exam->id) {
+            abort(404, 'Submission does not match exam.');
+        }
+
+        $validated = $request->validate([
+            'verification_status' => ['required', 'in:pending,verified,flagged,disqualified'],
+            'verification_notes' => ['nullable', 'string', 'max:1000'],
+        ]);
+
+        $oldStatus = $submission->verification_status;
+        $submission->update([
+            'verification_status' => $validated['verification_status'],
+            'verification_notes' => $validated['verification_notes'] ?? null,
+            'verified_by' => $user->id,
+            'verified_at' => now(),
+            'is_flagged_suspicious' => $validated['verification_status'] === ExamSubmission::VERIFICATION_FLAGGED
+                ? true
+                : $submission->is_flagged_suspicious,
+        ]);
+
+        AuditLog::log('exam_result_verified', 'ExamSubmission', $submission->id, ['verification_status' => $oldStatus], [
+            'exam_id' => $exam->id,
+            'verification_status' => $validated['verification_status'],
+            'notes' => $validated['verification_notes'] ?? null,
+        ]);
+
+        $submission->refresh()->load(['user:id,name,email,phone,phone_verified_at', 'evaluator:id,name', 'verifier:id,name', 'activityLogs']);
+        $submission->merit_position = $submission->verification_status === ExamSubmission::VERIFICATION_DISQUALIFIED
+            ? null
+            : $submission->getMeritPosition();
+
+        $msgMap = [
+            'verified' => 'ফলাফলটি সফলভাবে যাচাই ও অনুমোদন (Verified) করা হয়েছে!',
+            'flagged' => 'ফলাফলটি সন্দেহজনক (Flagged) হিসেবে চিহ্নিত করা হয়েছে।',
+            'disqualified' => 'অসদুপায়ের কারণে এই ফলাফলটি বাতিল (Disqualified) করা হয়েছে এবং মেধাতালিকা থেকে বাদ দেওয়া হয়েছে।',
+            'pending' => 'ফলাফলটি যাচাই অপেক্ষমাণ (Pending) অবস্থায় নেওয়া হয়েছে।',
+        ];
+
+        return response()->json([
+            'message' => $msgMap[$validated['verification_status']] ?? 'Verification status updated.',
+            'submission' => $submission,
+        ]);
+    }
+
+    /**
+     * Bulk verify all clean (non-flagged) pending submissions of an exam
+     */
+    public function bulkVerifyCleanSubmissions(Request $request, Exam $exam): JsonResponse
+    {
+        ExamActivityLog::ensureAntiCheatingSchema();
+        $user = $request->user();
+        $this->authorizeEvaluator($user, $exam);
+
+        $updatedCount = ExamSubmission::where('exam_id', $exam->id)
+            ->whereIn('status', [ExamSubmission::STATUS_SUBMITTED, ExamSubmission::STATUS_EVALUATED])
+            ->where('verification_status', ExamSubmission::VERIFICATION_PENDING)
+            ->where('is_flagged_suspicious', false)
+            ->update([
+                'verification_status' => ExamSubmission::VERIFICATION_VERIFIED,
+                'verified_by' => $user->id,
+                'verified_at' => now(),
+            ]);
+
+        AuditLog::log('exam_results_bulk_verified', 'Exam', $exam->id, null, [
+            'verified_count' => $updatedCount,
+        ]);
+
+        return response()->json([
+            'message' => "সন্দেহমুক্ত {$updatedCount} টি ফলাফল এক ক্লিকে যাচাই (Verified) করা হয়েছে!",
+            'verified_count' => $updatedCount,
+        ]);
+    }
+
+    /**
+     * List all suspicious activity logs for an exam
+     */
+    public function getExamActivityLogs(Request $request, Exam $exam): JsonResponse
+    {
+        ExamActivityLog::ensureAntiCheatingSchema();
+        $this->authorizeEvaluator($request->user(), $exam);
+
+        $logs = ExamActivityLog::where('exam_id', $exam->id)
+            ->with(['user:id,name,phone,email'])
+            ->orderByDesc('occurred_at')
+            ->paginate($request->integer('per_page', 30));
+
+        return response()->json($logs);
     }
 
     /**
@@ -475,9 +614,14 @@ class ExamSubmissionController extends Controller
         }
 
         // 4. Time period filter ('week' | 'month' | 'all')
+        ExamActivityLog::ensureAntiCheatingSchema();
         $period = $request->input('period', 'week'); // default to 'week' like in the design!
         $submissionsQuery = ExamSubmission::whereIn('exam_id', $examIds)
-            ->whereIn('status', [ExamSubmission::STATUS_SUBMITTED, ExamSubmission::STATUS_EVALUATED]);
+            ->whereIn('status', [ExamSubmission::STATUS_SUBMITTED, ExamSubmission::STATUS_EVALUATED])
+            ->where(function ($q) {
+                $q->whereNull('verification_status')
+                  ->orWhere('verification_status', '!=', ExamSubmission::VERIFICATION_DISQUALIFIED);
+            });
 
         if ($period === 'week') {
             $submissionsQuery->where('submitted_at', '>=', now()->startOfWeek());
@@ -622,10 +766,18 @@ class ExamSubmissionController extends Controller
     }
 
     /**
-     * Student starts or retrieves an exam session
+     * Student starts or retrieves an exam session (with full Anti-Cheating protections):
+     * - One Account, One Attempt
+     * - Mobile Number Verification Gate
+     * - Single Device Lock during active exam
+     * - Per-student Question & Option Randomization
+     * - Authoritative Server-Side Exam Timer & Auto-Submit if expired
      */
     public function studentStartExam(Request $request, Exam $exam): JsonResponse
     {
+        ExamQuestion::ensureMeritSchema();
+        ExamActivityLog::ensureAntiCheatingSchema();
+
         $user = $request->user();
 
         // Check enrollment if exam is linked to courses
@@ -654,62 +806,385 @@ class ExamSubmissionController extends Controller
             ], 400);
         }
 
-        // Check if student already submitted
+        // Feature 2: Mobile Number Verification check (for students when enabled on the exam)
+        if ($exam->require_phone_verification && $user->role === User::ROLE_STUDENT && ! $user->phone_verified_at) {
+            return response()->json([
+                'message' => 'এই পরীক্ষায় অংশগ্রহণ করতে আগে আপনার মোবাইল নম্বর OTP দিয়ে যাচাই (Verify) করতে হবে।',
+                'error_code' => 'PHONE_VERIFICATION_REQUIRED',
+                'phone' => $user->phone,
+            ], 403);
+        }
+
+        // Feature 1: One Account, One Attempt (check completed submission)
         $existing = ExamSubmission::where('exam_id', $exam->id)
             ->where('user_id', $user->id)
             ->whereIn('status', [ExamSubmission::STATUS_SUBMITTED, ExamSubmission::STATUS_EVALUATED])
             ->first();
 
         if ($existing) {
-            $existing->merit_position = $existing->getMeritPosition();
+            $existing->merit_position = $existing->verification_status === ExamSubmission::VERIFICATION_DISQUALIFIED
+                ? null
+                : $existing->getMeritPosition();
             return response()->json([
                 'already_submitted' => true,
-                'submission' => $existing->load('answers.question'),
+                'submission' => $existing->load(['answers.question', 'verifier:id,name']),
                 'exam' => $exam->load(['courses:id,title', 'course:id,title']),
             ]);
         }
 
-        // Get or create in-progress submission
-        $submission = ExamSubmission::firstOrCreate(
-            [
-                'exam_id' => $exam->id,
-                'user_id' => $user->id,
-                'status' => ExamSubmission::STATUS_IN_PROGRESS,
-            ],
-            [
-                'started_at' => now(),
-                'total_marks' => $exam->total_marks,
-                'total_questions' => $exam->questions()->count(),
-            ]
-        );
+        $currentToken = $user->currentAccessToken();
+        $currentTokenId = $currentToken && isset($currentToken->id) ? (string) $currentToken->id : null;
+        $sessionTokenHash = $currentTokenId ? hash('sha256', $currentTokenId) : null;
 
-        // Fetch questions for student WITHOUT revealing correct_answers
-        $questions = $exam->questions()
+        // Feature 7: Enforce Single Device during active exam (revoke all OTHER device tokens)
+        if ($exam->enforce_single_device && $user->role === User::ROLE_STUDENT && $currentTokenId) {
+            $user->tokens()->where('id', '!=', $currentToken->id)->delete();
+        }
+
+        $allQuestions = $exam->questions()
             ->orderBy('order')
             ->select('id', 'exam_id', 'question_text', 'question_type', 'marks', 'attachment_url', 'options', 'order')
             ->get();
+
+        // Atomic create-or-resume inside transaction to guarantee One Account, One Attempt
+        $submission = DB::transaction(function () use ($exam, $user, $allQuestions, $sessionTokenHash, $request) {
+            $existingSub = ExamSubmission::where('exam_id', $exam->id)
+                ->where('user_id', $user->id)
+                ->lockForUpdate()
+                ->first();
+
+            if ($existingSub) {
+                // Backfill server expires_at if missing on legacy in-progress row
+                if ($existingSub->status === ExamSubmission::STATUS_IN_PROGRESS && ! $existingSub->expires_at) {
+                    $existingSub->expires_at = $this->proctoringService->calculateServerExpiresAt($exam, $existingSub->started_at ?: now());
+                }
+
+                // Detect device/session change when resuming an in-progress exam
+                if (
+                    $existingSub->status === ExamSubmission::STATUS_IN_PROGRESS
+                    && $exam->enforce_single_device
+                    && $sessionTokenHash
+                    && $existingSub->exam_session_token
+                    && ! hash_equals($existingSub->exam_session_token, $sessionTokenHash)
+                ) {
+                    $this->proctoringService->logActivity(
+                        $existingSub,
+                        'multiple_device_detected',
+                        ExamActivityLog::SEVERITY_CRITICAL,
+                        [
+                            'reason' => 'Exam resumed from a different login session/device',
+                            'start_ip' => $existingSub->start_ip,
+                            'current_ip' => $request->ip(),
+                        ],
+                        $request->ip(),
+                        $request->userAgent()
+                    );
+                    $existingSub->exam_session_token = $sessionTokenHash;
+                }
+
+                // Generate randomization orders if missing
+                if ($existingSub->status === ExamSubmission::STATUS_IN_PROGRESS) {
+                    if (empty($existingSub->question_order)) {
+                        $qIds = $allQuestions->pluck('id')->map(fn ($id) => (int) $id)->toArray();
+                        $existingSub->question_order = $exam->randomize_questions
+                            ? $this->proctoringService->secureShuffle($qIds)
+                            : $qIds;
+                    }
+                    if (empty($existingSub->option_orders) && $exam->randomize_options) {
+                        $optOrders = [];
+                        foreach ($allQuestions as $q) {
+                            if (is_array($q->options) && count($q->options) > 1) {
+                                $optIds = array_map(fn ($o) => (string) ($o['id'] ?? ''), $q->options);
+                                $optOrders[(string) $q->id] = $this->proctoringService->secureShuffle($optIds);
+                            }
+                        }
+                        $existingSub->option_orders = $optOrders;
+                    }
+                    $existingSub->save();
+                }
+
+                return $existingSub;
+            }
+
+            // Brand new attempt: compute server timer + question & option randomization
+            $startedAt = now();
+            $expiresAt = $this->proctoringService->calculateServerExpiresAt($exam, $startedAt);
+
+            $qIds = $allQuestions->pluck('id')->map(fn ($id) => (int) $id)->toArray();
+            $questionOrder = $exam->randomize_questions
+                ? $this->proctoringService->secureShuffle($qIds)
+                : $qIds;
+
+            $optionOrders = [];
+            if ($exam->randomize_options) {
+                foreach ($allQuestions as $q) {
+                    if (is_array($q->options) && count($q->options) > 1) {
+                        $optIds = array_map(fn ($o) => (string) ($o['id'] ?? ''), $q->options);
+                        $optionOrders[(string) $q->id] = $this->proctoringService->secureShuffle($optIds);
+                    }
+                }
+            }
+
+            return ExamSubmission::create([
+                'exam_id' => $exam->id,
+                'user_id' => $user->id,
+                'started_at' => $startedAt,
+                'expires_at' => $expiresAt,
+                'question_order' => $questionOrder,
+                'option_orders' => $optionOrders,
+                'total_marks' => $exam->total_marks,
+                'total_questions' => $allQuestions->count(),
+                'status' => ExamSubmission::STATUS_IN_PROGRESS,
+                'exam_session_token' => $sessionTokenHash,
+                'start_ip' => $request->ip(),
+                'start_user_agent' => substr((string) ($request->userAgent() ?: ''), 0, 500),
+            ]);
+        });
+
+        // If already submitted (race condition guard)
+        if ($submission->status !== ExamSubmission::STATUS_IN_PROGRESS) {
+            $submission->merit_position = $submission->verification_status === ExamSubmission::VERIFICATION_DISQUALIFIED
+                ? null
+                : $submission->getMeritPosition();
+            return response()->json([
+                'already_submitted' => true,
+                'submission' => $submission->load(['answers.question', 'verifier:id,name']),
+                'exam' => $exam->load(['courses:id,title', 'course:id,title']),
+            ]);
+        }
+
+        // Feature 5 & 6: If server-side timer has ALREADY expired, auto-submit immediately!
+        if ($submission->isServerTimeExpired(0)) {
+            $draftPayload = $this->proctoringService->normalizeDraftAnswersToPayload($submission->draft_answers ?? []);
+            $this->proctoringService->logActivity(
+                $submission,
+                'auto_submitted_timeout',
+                ExamActivityLog::SEVERITY_LOW,
+                ['source' => 'resume_after_expiry'],
+                $request->ip(),
+                $request->userAgent()
+            );
+            $submission = $this->proctoringService->gradeAndFinalizeSubmission(
+                $exam,
+                $submission,
+                $draftPayload,
+                autoSubmitted: true,
+                autoSubmitReason: 'time_expired'
+            );
+            $submission->merit_position = $submission->verification_status === ExamSubmission::VERIFICATION_DISQUALIFIED
+                ? null
+                : $submission->getMeritPosition();
+
+            return response()->json([
+                'already_submitted' => true,
+                'auto_submitted' => true,
+                'submission' => $submission->load(['answers.question', 'verifier:id,name']),
+                'exam' => $exam->load(['courses:id,title', 'course:id,title']),
+            ]);
+        }
+
+        // Apply student's persisted randomized question order & option order
+        $questionsById = $allQuestions->keyBy('id');
+        $orderedIds = is_array($submission->question_order) && ! empty($submission->question_order)
+            ? $submission->question_order
+            : $allQuestions->pluck('id')->toArray();
+
+        $optionOrdersMap = is_array($submission->option_orders) ? $submission->option_orders : [];
+        $deliveredQuestions = [];
+
+        foreach ($orderedIds as $qId) {
+            $q = $questionsById->get((int) $qId);
+            if (! $q) {
+                continue;
+            }
+            $qArr = $q->toArray();
+            if (
+                $exam->randomize_options
+                && is_array($qArr['options'] ?? null)
+                && ! empty($optionOrdersMap[(string) $q->id])
+            ) {
+                $optsById = collect($qArr['options'])->keyBy(fn ($o) => (string) ($o['id'] ?? ''));
+                $shuffledOpts = [];
+                foreach ($optionOrdersMap[(string) $q->id] as $optId) {
+                    if ($optsById->has((string) $optId)) {
+                        $shuffledOpts[] = $optsById->get((string) $optId);
+                    }
+                }
+                // Append any newly added options not in saved map
+                foreach ($qArr['options'] as $opt) {
+                    $oid = (string) ($opt['id'] ?? '');
+                    if (! in_array($oid, $optionOrdersMap[(string) $q->id], true)) {
+                        $shuffledOpts[] = $opt;
+                    }
+                }
+                $qArr['options'] = $shuffledOpts;
+            }
+            $deliveredQuestions[] = $qArr;
+        }
+
+        // Include any questions added after start
+        foreach ($allQuestions as $q) {
+            if (! in_array((int) $q->id, array_map('intval', $orderedIds), true)) {
+                $deliveredQuestions[] = $q->toArray();
+            }
+        }
 
         return response()->json([
             'already_submitted' => false,
             'exam' => $exam->load(['courses:id,title', 'course:id,title']),
             'submission' => $submission,
-            'questions' => $questions,
+            'questions' => $deliveredQuestions,
+            'server_time' => now()->toIso8601String(),
+            'expires_at' => $submission->expires_at?->toIso8601String(),
+            'remaining_seconds' => $submission->getServerRemainingSeconds(),
+            'draft_answers' => $submission->draft_answers ?? [],
+            'security_config' => [
+                'one_attempt_only' => (bool) ($exam->one_attempt_only ?? true),
+                'require_phone_verification' => (bool) ($exam->require_phone_verification ?? false),
+                'randomize_questions' => (bool) ($exam->randomize_questions ?? true),
+                'randomize_options' => (bool) ($exam->randomize_options ?? true),
+                'enforce_single_device' => (bool) ($exam->enforce_single_device ?? true),
+                'detect_tab_switching' => (bool) ($exam->detect_tab_switching ?? true),
+                'max_tab_switches' => (int) ($exam->max_tab_switches ?? 3),
+                'require_admin_verification' => (bool) ($exam->require_admin_verification ?? false),
+            ],
         ]);
     }
 
     /**
-     * Student submits exam answers (Auto-grade MCQs + Instant Result & Merit Calculation)
+     * Server-side timer heartbeat, draft answer autosave, and single-device session guard.
      */
-    public function studentSubmitExam(Request $request, Exam $exam): JsonResponse
+    public function studentHeartbeat(Request $request, Exam $exam): JsonResponse
     {
-        try {
-            $user = $request->user();
+        ExamActivityLog::ensureAntiCheatingSchema();
+        $user = $request->user();
+
+        $submission = ExamSubmission::where('exam_id', $exam->id)
+            ->where('user_id', $user->id)
+            ->where('status', ExamSubmission::STATUS_IN_PROGRESS)
+            ->first();
+
+        if (! $submission) {
+            $completed = ExamSubmission::where('exam_id', $exam->id)
+                ->where('user_id', $user->id)
+                ->first();
+
+            return response()->json([
+                'expired' => true,
+                'already_submitted' => (bool) $completed,
+                'remaining_seconds' => 0,
+                'server_time' => now()->toIso8601String(),
+            ]);
+        }
+
+        // Persist draft answers for server-side auto-submit recovery
+        if ($request->has('draft_answers') && is_array($request->input('draft_answers'))) {
+            $submission->draft_answers = $request->input('draft_answers');
+            $submission->saveQuietly();
+        }
+
+        // Check IP change during active exam
+        if ($submission->start_ip && $request->ip() && $submission->start_ip !== $request->ip()) {
+            $alreadyLoggedIp = ExamActivityLog::where('submission_id', $submission->id)
+                ->where('event_type', 'ip_change')
+                ->where('ip_address', $request->ip())
+                ->exists();
+
+            if (! $alreadyLoggedIp) {
+                $this->proctoringService->logActivity(
+                    $submission,
+                    'ip_change',
+                    ExamActivityLog::SEVERITY_MEDIUM,
+                    ['start_ip' => $submission->start_ip, 'new_ip' => $request->ip()],
+                    $request->ip(),
+                    $request->userAgent()
+                );
+            }
+        }
+
+        // Check single-device token lock
+        $currentToken = $user->currentAccessToken();
+        $currentTokenId = $currentToken && isset($currentToken->id) ? (string) $currentToken->id : null;
+        if (
+            $exam->enforce_single_device
+            && $currentTokenId
+            && $submission->exam_session_token
+            && ! hash_equals($submission->exam_session_token, hash('sha256', $currentTokenId))
+        ) {
+            $this->proctoringService->logActivity(
+                $submission,
+                'multiple_device_detected',
+                ExamActivityLog::SEVERITY_CRITICAL,
+                ['reason' => 'Session token mismatch on heartbeat'],
+                $request->ip(),
+                $request->userAgent()
+            );
+
+            return response()->json([
+                'device_conflict' => true,
+                'message' => 'অন্য ডিভাইস থেকে লগইন শনাক্ত হয়েছে। এই ডিভাইসে পরীক্ষা বন্ধ করা হয়েছে।',
+                'server_time' => now()->toIso8601String(),
+            ], 409);
+        }
+
+        $remainingSeconds = $submission->getServerRemainingSeconds();
+
+        // Auto-submit immediately on server if server-side timer expired!
+        if ($remainingSeconds <= 0 && $submission->expires_at) {
+            $draftPayload = $this->proctoringService->normalizeDraftAnswersToPayload($submission->draft_answers ?? []);
+            $this->proctoringService->logActivity(
+                $submission,
+                'auto_submitted_timeout',
+                ExamActivityLog::SEVERITY_LOW,
+                ['source' => 'heartbeat_timeout'],
+                $request->ip(),
+                $request->userAgent()
+            );
+            $finalSub = $this->proctoringService->gradeAndFinalizeSubmission(
+                $exam,
+                $submission,
+                $draftPayload,
+                autoSubmitted: true,
+                autoSubmitReason: 'time_expired'
+            );
+            $finalSub->load(['answers.question', 'exam:id,title,total_marks,has_negative_marking,negative_marks,require_admin_verification']);
+            $meritPosition = $finalSub->verification_status === ExamSubmission::VERIFICATION_DISQUALIFIED
+                ? null
+                : $finalSub->getMeritPosition();
+            $finalSub->merit_position = $meritPosition;
+
+            return response()->json([
+                'expired' => true,
+                'auto_submitted' => true,
+                'remaining_seconds' => 0,
+                'server_time' => now()->toIso8601String(),
+                'submission' => $finalSub,
+                'summary' => $this->buildSubmissionSummary($finalSub, $exam, $meritPosition),
+            ]);
+        }
+
+        return response()->json([
+            'expired' => false,
+            'auto_submitted' => false,
+            'server_time' => now()->toIso8601String(),
+            'expires_at' => $submission->expires_at?->toIso8601String(),
+            'remaining_seconds' => $remainingSeconds,
+            'tab_switch_count' => (int) $submission->tab_switch_count,
+            'max_tab_switches' => (int) ($exam->max_tab_switches ?? 3),
+        ]);
+    }
+
+    /**
+     * Log client-detected suspicious activity (tab switch, window blur, copy/paste, devtools, etc.)
+     */
+    public function studentLogActivity(Request $request, Exam $exam): JsonResponse
+    {
+        ExamActivityLog::ensureAntiCheatingSchema();
+        $user = $request->user();
 
         $validated = $request->validate([
-            'answers' => ['present', 'array'],
-            'answers.*.question_id' => ['required', 'integer', 'exists:exam_questions,id'],
-            'answers.*.student_answer' => ['nullable'], // string or array of option IDs
-            'answers.*.attachments' => ['nullable', 'array'], // for written paper photo/pdf
+            'event_type' => ['required', 'string', 'in:tab_switch,window_blur,copy_attempt,paste_attempt,context_menu,devtools_shortcut,fullscreen_exit'],
+            'details' => ['nullable', 'array'],
         ]);
 
         $submission = ExamSubmission::where('exam_id', $exam->id)
@@ -717,237 +1192,194 @@ class ExamSubmissionController extends Controller
             ->where('status', ExamSubmission::STATUS_IN_PROGRESS)
             ->first();
 
-        if (!$submission) {
-            // If already submitted, return existing
-            $existing = ExamSubmission::where('exam_id', $exam->id)
-                ->where('user_id', $user->id)
-                ->first();
-
-            if ($existing) {
-                $existing->merit_position = $existing->getMeritPosition();
-                return response()->json([
-                    'message' => 'Exam already submitted.',
-                    'submission' => $existing->load('answers.question'),
-                ]);
-            }
-
-            $submission = ExamSubmission::create([
-                'exam_id' => $exam->id,
-                'user_id' => $user->id,
-                'started_at' => now(),
-                'total_marks' => $exam->total_marks,
+        if (! $submission) {
+            return response()->json([
+                'logged' => false,
+                'should_auto_submit' => false,
             ]);
         }
 
-        ExamQuestion::ensureMeritSchema();
-        $allQuestions = $exam->questions()->get()->keyBy('id');
+        $severityMap = [
+            'tab_switch' => ExamActivityLog::SEVERITY_HIGH,
+            'window_blur' => ExamActivityLog::SEVERITY_MEDIUM,
+            'copy_attempt' => ExamActivityLog::SEVERITY_HIGH,
+            'paste_attempt' => ExamActivityLog::SEVERITY_HIGH,
+            'context_menu' => ExamActivityLog::SEVERITY_LOW,
+            'devtools_shortcut' => ExamActivityLog::SEVERITY_CRITICAL,
+            'fullscreen_exit' => ExamActivityLog::SEVERITY_MEDIUM,
+        ];
 
-        $totalQuestions = $allQuestions->count();
-        $totalAnswered = 0;
-        $totalSkipped = 0;
-        $totalCorrect = 0;
-        $advancedCorrectCount = 0;
-        $totalWrong = 0;
-        $negativeDeduction = 0;
-        $autoMarksObtained = 0;
-        $hasWrittenPaper = false;
+        $severity = $severityMap[$validated['event_type']] ?? ExamActivityLog::SEVERITY_MEDIUM;
 
-        $answersData = collect($validated['answers'])->keyBy('question_id');
-
-        DB::transaction(function () use (
-            $allQuestions,
-            $totalQuestions,
-            $answersData,
+        $this->proctoringService->logActivity(
             $submission,
-            $exam,
-            &$totalAnswered,
-            &$totalSkipped,
-            &$totalCorrect,
-            &$advancedCorrectCount,
-            &$totalWrong,
-            &$negativeDeduction,
-            &$autoMarksObtained,
-            &$hasWrittenPaper
-        ) {
-            // Delete previous answers if any
-            $submission->answers()->delete();
+            $validated['event_type'],
+            $severity,
+            $validated['details'] ?? [],
+            $request->ip(),
+            $request->userAgent()
+        );
 
-            foreach ($allQuestions as $qId => $question) {
-                $ansInput = $answersData->get($qId);
-                $studentAnswer = $ansInput['student_answer'] ?? null;
-                $attachments = $ansInput['attachments'] ?? [];
+        $submission->refresh();
+        $maxSwitches = (int) ($exam->max_tab_switches ?? 3);
+        $shouldAutoSubmit = (bool) $exam->detect_tab_switching
+            && $maxSwitches > 0
+            && $submission->tab_switch_count >= $maxSwitches;
 
-                if ($question->question_type === ExamQuestion::TYPE_WRITTEN_PAPER) {
-                    $hasWrittenPaper = true;
-                    $isAnswered = !empty($attachments) || !empty($studentAnswer);
+        return response()->json([
+            'logged' => true,
+            'tab_switch_count' => (int) $submission->tab_switch_count,
+            'suspicious_events_count' => (int) $submission->suspicious_events_count,
+            'max_tab_switches' => $maxSwitches,
+            'remaining_warnings' => $maxSwitches > 0 ? max(0, $maxSwitches - (int) $submission->tab_switch_count) : null,
+            'should_auto_submit' => $shouldAutoSubmit,
+            'is_flagged_suspicious' => (bool) $submission->is_flagged_suspicious,
+        ]);
+    }
 
-                    if ($isAnswered) {
-                        $totalAnswered++;
-                    } else {
-                        $totalSkipped++;
-                    }
+    /**
+     * Build consistent student submission summary response.
+     */
+    protected function buildSubmissionSummary(ExamSubmission $submission, Exam $exam, ?int $meritPosition): array
+    {
+        return [
+            'obtained_marks' => $submission->obtained_marks,
+            'total_marks' => $submission->total_marks,
+            'total_questions' => $submission->total_questions,
+            'total_answered' => $submission->total_answered,
+            'total_skipped' => $submission->total_skipped,
+            'total_correct' => $submission->total_correct,
+            'advanced_correct_count' => $submission->advanced_correct_count,
+            'completion_time_seconds' => $submission->completion_time_seconds,
+            'total_wrong' => $submission->total_wrong,
+            'negative_marks_deducted' => $submission->negative_marks_deducted,
+            'merit_position' => $meritPosition,
+            'requires_teacher_grading' => $submission->status === ExamSubmission::STATUS_SUBMITTED,
+            'auto_submitted' => (bool) $submission->auto_submitted,
+            'auto_submit_reason' => $submission->auto_submit_reason,
+            'tab_switch_count' => (int) ($submission->tab_switch_count ?? 0),
+            'is_flagged_suspicious' => (bool) ($submission->is_flagged_suspicious ?? false),
+            'verification_status' => $submission->verification_status ?? ExamSubmission::VERIFICATION_VERIFIED,
+            'require_admin_verification' => (bool) ($exam->require_admin_verification ?? false),
+        ];
+    }
 
-                    $submission->answers()->create([
-                        'question_id' => $question->id,
-                        'student_answer' => is_array($studentAnswer) ? $studentAnswer : ($studentAnswer ? [$studentAnswer] : []),
-                        'attachments' => $attachments,
-                        'is_correct' => null, // to be evaluated by teacher
-                        'marks_obtained' => 0,
-                    ]);
-                } elseif ($question->question_type === ExamQuestion::TYPE_FILL_BLANKS) {
-                    $rawAnswer = is_array($studentAnswer) ? ($studentAnswer[0] ?? '') : (string)$studentAnswer;
-                    $studentClean = strtolower(trim((string)$rawAnswer));
+    /**
+     * Student submits exam answers (Auto-grade MCQs + Server Timer Guard + One Attempt Lock + Merit Calculation)
+     */
+    public function studentSubmitExam(Request $request, Exam $exam): JsonResponse
+    {
+        try {
+            ExamQuestion::ensureMeritSchema();
+            ExamActivityLog::ensureAntiCheatingSchema();
+            $user = $request->user();
 
-                    $correctCleanList = collect($question->correct_answers ?? [])
-                        ->map(fn($v) => strtolower(trim((string)$v)))
-                        ->filter(fn($v) => $v !== '')
-                        ->values()
-                        ->toArray();
+            $validated = $request->validate([
+                'answers' => ['present', 'array'],
+                'answers.*.question_id' => ['required', 'integer', 'exists:exam_questions,id'],
+                'answers.*.student_answer' => ['nullable'],
+                'answers.*.attachments' => ['nullable', 'array'],
+                'auto_submitted' => ['nullable', 'boolean'],
+                'auto_submit_reason' => ['nullable', 'string', 'max:60'],
+            ]);
 
-                    if ($studentClean === '') {
-                        $totalSkipped++;
-                        $submission->answers()->create([
-                            'question_id' => $question->id,
-                            'student_answer' => [],
-                            'is_correct' => false,
-                            'marks_obtained' => 0,
-                        ]);
-                    } else {
-                        $totalAnswered++;
-                        $isCorrect = in_array($studentClean, $correctCleanList, true);
+            // One Account, One Attempt guard
+            $alreadyFinalized = ExamSubmission::where('exam_id', $exam->id)
+                ->where('user_id', $user->id)
+                ->whereIn('status', [ExamSubmission::STATUS_SUBMITTED, ExamSubmission::STATUS_EVALUATED])
+                ->first();
 
-                        if ($isCorrect) {
-                            $totalCorrect++;
-                            if ($question->is_advanced) {
-                                $advancedCorrectCount++;
-                            }
-                            $marksForThis = (float) $question->marks;
-                            $autoMarksObtained += $marksForThis;
-                            $submission->answers()->create([
-                                'question_id' => $question->id,
-                                'student_answer' => [$rawAnswer],
-                                'is_correct' => true,
-                                'marks_obtained' => $marksForThis,
-                            ]);
-                        } else {
-                            $totalWrong++;
-                            $negMark = ($question->negative_marks !== null && $question->negative_marks > 0)
-                                ? (float) $question->negative_marks
-                                : (($exam->has_negative_marking && $exam->negative_marks > 0) ? (float) $exam->negative_marks : 0);
-                            if ($negMark > 0) {
-                                $negativeDeduction += $negMark;
-                            }
+            if ($alreadyFinalized) {
+                $meritPosition = $alreadyFinalized->verification_status === ExamSubmission::VERIFICATION_DISQUALIFIED
+                    ? null
+                    : $alreadyFinalized->getMeritPosition();
+                $alreadyFinalized->merit_position = $meritPosition;
 
-                            $submission->answers()->create([
-                                'question_id' => $question->id,
-                                'student_answer' => [$rawAnswer],
-                                'is_correct' => false,
-                                'marks_obtained' => 0,
-                            ]);
-                        }
-                    }
-                } else {
-                    // Single choice or Multiple choice
-                    $correctAnswers = collect($question->correct_answers ?? [])->map(fn($v) => (string)$v)->sort()->values()->toArray();
-                    $selectedAnswers = is_array($studentAnswer)
-                        ? collect($studentAnswer)->map(fn($v) => (string)$v)->sort()->values()->toArray()
-                        : ($studentAnswer !== null && $studentAnswer !== '' ? [(string)$studentAnswer] : []);
+                return response()->json([
+                    'message' => 'Exam already submitted. Only one attempt per account is allowed.',
+                    'already_submitted' => true,
+                    'submission' => $alreadyFinalized->load('answers.question'),
+                    'summary' => $this->buildSubmissionSummary($alreadyFinalized, $exam, $meritPosition),
+                ]);
+            }
 
-                    if (empty($selectedAnswers)) {
-                        $totalSkipped++;
-                        $submission->answers()->create([
-                            'question_id' => $question->id,
-                            'student_answer' => [],
-                            'is_correct' => false,
-                            'marks_obtained' => 0,
-                        ]);
-                    } else {
-                        $totalAnswered++;
-                        $isCorrect = ($selectedAnswers === $correctAnswers);
+            $submission = ExamSubmission::where('exam_id', $exam->id)
+                ->where('user_id', $user->id)
+                ->where('status', ExamSubmission::STATUS_IN_PROGRESS)
+                ->first();
 
-                        if ($isCorrect) {
-                            $totalCorrect++;
-                            if ($question->is_advanced) {
-                                $advancedCorrectCount++;
-                            }
-                            $marksForThis = (float) $question->marks;
-                            $autoMarksObtained += $marksForThis;
-                            $submission->answers()->create([
-                                'question_id' => $question->id,
-                                'student_answer' => $selectedAnswers,
-                                'is_correct' => true,
-                                'marks_obtained' => $marksForThis,
-                            ]);
-                        } else {
-                            $totalWrong++;
-                            $negMark = ($question->negative_marks !== null && $question->negative_marks > 0)
-                                ? (float) $question->negative_marks
-                                : (($exam->has_negative_marking && $exam->negative_marks > 0) ? (float) $exam->negative_marks : 0);
-                            if ($negMark > 0) {
-                                $negativeDeduction += $negMark;
-                            }
+            if (! $submission) {
+                $startedAt = now();
+                $submission = ExamSubmission::create([
+                    'exam_id' => $exam->id,
+                    'user_id' => $user->id,
+                    'started_at' => $startedAt,
+                    'expires_at' => $this->proctoringService->calculateServerExpiresAt($exam, $startedAt),
+                    'total_marks' => $exam->total_marks,
+                    'status' => ExamSubmission::STATUS_IN_PROGRESS,
+                    'start_ip' => $request->ip(),
+                    'start_user_agent' => substr((string) ($request->userAgent() ?: ''), 0, 500),
+                ]);
+            }
 
-                            $submission->answers()->create([
-                                'question_id' => $question->id,
-                                'student_answer' => $selectedAnswers,
-                                'is_correct' => false,
-                                'marks_obtained' => 0,
-                            ]);
-                        }
-                    }
+            $autoSubmitted = (bool) ($validated['auto_submitted'] ?? false);
+            $autoSubmitReason = $validated['auto_submit_reason'] ?? null;
+
+            // Server-side timer integrity check (allow 15s network grace for legitimate auto-submit in flight)
+            $answersToGrade = $validated['answers'];
+            if ($submission->isServerTimeExpired(15)) {
+                $this->proctoringService->logActivity(
+                    $submission,
+                    'late_submit_blocked',
+                    ExamActivityLog::SEVERITY_HIGH,
+                    [
+                        'expires_at' => $submission->expires_at?->toIso8601String(),
+                        'attempted_at' => now()->toIso8601String(),
+                    ],
+                    $request->ip(),
+                    $request->userAgent()
+                );
+                $autoSubmitted = true;
+                $autoSubmitReason = $autoSubmitReason ?: 'time_expired';
+
+                // If server already captured draft answers before expiry, prefer authoritative server drafts
+                if (! empty($submission->draft_answers)) {
+                    $answersToGrade = $this->proctoringService->normalizeDraftAnswersToPayload($submission->draft_answers);
                 }
             }
 
-            // Net score after negative marking (Step 01 of Merit Ranking Policy)
-            $finalObtained = round($autoMarksObtained - $negativeDeduction, 2);
+            if ($autoSubmitted && $autoSubmitReason === 'tab_switch_limit') {
+                $this->proctoringService->logActivity(
+                    $submission,
+                    'auto_submitted_tab_limit',
+                    ExamActivityLog::SEVERITY_HIGH,
+                    ['tab_switch_count' => $submission->tab_switch_count],
+                    $request->ip(),
+                    $request->userAgent()
+                );
+            }
 
-            // If exam has no written questions, it's fully evaluated instantly!
-            $status = $hasWrittenPaper ? ExamSubmission::STATUS_SUBMITTED : ExamSubmission::STATUS_EVALUATED;
+            $submission = $this->proctoringService->gradeAndFinalizeSubmission(
+                $exam,
+                $submission,
+                $answersToGrade,
+                autoSubmitted: $autoSubmitted,
+                autoSubmitReason: $autoSubmitReason
+            );
 
-            $submittedAt = now();
-            $completionTimeSeconds = $submission->started_at
-                ? max(0, (int) $submission->started_at->diffInSeconds($submittedAt, false))
-                : 0;
+            $submission->load(['answers.question', 'exam:id,title,total_marks,has_negative_marking,negative_marks,require_admin_verification']);
+            $meritPosition = $submission->verification_status === ExamSubmission::VERIFICATION_DISQUALIFIED
+                ? null
+                : $submission->getMeritPosition();
+            $submission->merit_position = $meritPosition;
 
-            $submission->update([
-                'submitted_at' => $submittedAt,
-                'completion_time_seconds' => $completionTimeSeconds,
-                'total_marks' => $exam->total_marks,
-                'obtained_marks' => $finalObtained,
-                'total_questions' => $totalQuestions,
-                'total_answered' => $totalAnswered,
-                'total_skipped' => $totalSkipped,
-                'total_correct' => $totalCorrect,
-                'advanced_correct_count' => $advancedCorrectCount,
-                'total_wrong' => $totalWrong,
-                'negative_marks_deducted' => $negativeDeduction,
-                'status' => $status,
-                'evaluated_at' => $hasWrittenPaper ? null : $submittedAt,
+            return response()->json([
+                'message' => $autoSubmitted
+                    ? 'নির্ধারিত সময়/নিয়ম অনুযায়ী আপনার পরীক্ষা স্বয়ংক্রিয়ভাবে জমা দেওয়া হয়েছে।'
+                    : 'Exam submitted successfully!',
+                'submission' => $submission,
+                'summary' => $this->buildSubmissionSummary($submission, $exam, $meritPosition),
             ]);
-        });
-
-        $submission->refresh()->load(['answers.question', 'exam:id,title,total_marks,has_negative_marking,negative_marks']);
-        $meritPosition = $submission->getMeritPosition();
-        $submission->merit_position = $meritPosition;
-
-        return response()->json([
-            'message' => 'Exam submitted successfully!',
-            'submission' => $submission,
-            'summary' => [
-                'obtained_marks' => $submission->obtained_marks,
-                'total_marks' => $submission->total_marks,
-                'total_questions' => $submission->total_questions,
-                'total_answered' => $submission->total_answered,
-                'total_skipped' => $submission->total_skipped,
-                'total_correct' => $submission->total_correct,
-                'advanced_correct_count' => $submission->advanced_correct_count,
-                'completion_time_seconds' => $submission->completion_time_seconds,
-                'total_wrong' => $submission->total_wrong,
-                'negative_marks_deducted' => $submission->negative_marks_deducted,
-                'merit_position' => $meritPosition,
-                'requires_teacher_grading' => $hasWrittenPaper,
-            ],
-        ]);
         } catch (\Throwable $e) {
             \Illuminate\Support\Facades\Log::error('Exam Submit Exception: ' . $e->getMessage(), [
                 'file' => $e->getFile(),

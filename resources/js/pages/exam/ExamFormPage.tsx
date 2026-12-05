@@ -13,7 +13,9 @@ import {
     CheckCircle2,
     Wrench,
     Loader2,
-    GraduationCap
+    GraduationCap,
+    ShieldCheck,
+    ShieldAlert
 } from 'lucide-react';
 
 export const ExamFormPage: React.FC = () => {
@@ -41,6 +43,14 @@ export const ExamFormPage: React.FC = () => {
         status: 'published',
         start_time: '',
         end_time: '',
+        one_attempt_only: true,
+        require_phone_verification: false,
+        randomize_questions: true,
+        randomize_options: true,
+        enforce_single_device: true,
+        detect_tab_switching: true,
+        max_tab_switches: 3,
+        require_admin_verification: false,
     });
 
     const [error, setError] = useState<string | null>(null);
@@ -73,6 +83,14 @@ export const ExamFormPage: React.FC = () => {
                 status: data.status || 'published',
                 start_time: data.start_time ? data.start_time.substring(0, 16) : '',
                 end_time: data.end_time ? data.end_time.substring(0, 16) : '',
+                one_attempt_only: data.one_attempt_only !== undefined ? Boolean(data.one_attempt_only) : true,
+                require_phone_verification: Boolean(data.require_phone_verification),
+                randomize_questions: data.randomize_questions !== undefined ? Boolean(data.randomize_questions) : true,
+                randomize_options: data.randomize_options !== undefined ? Boolean(data.randomize_options) : true,
+                enforce_single_device: data.enforce_single_device !== undefined ? Boolean(data.enforce_single_device) : true,
+                detect_tab_switching: data.detect_tab_switching !== undefined ? Boolean(data.detect_tab_switching) : true,
+                max_tab_switches: data.max_tab_switches !== undefined ? Number(data.max_tab_switches) : 3,
+                require_admin_verification: Boolean(data.require_admin_verification),
             });
         } catch (err: any) {
             setError(err.response?.data?.message || 'Failed to load exam details.');
@@ -100,6 +118,14 @@ export const ExamFormPage: React.FC = () => {
                 duration_minutes: Number(formData.duration_minutes),
                 start_time: formData.start_time || null,
                 end_time: formData.end_time || null,
+                one_attempt_only: Boolean(formData.one_attempt_only),
+                require_phone_verification: Boolean(formData.require_phone_verification),
+                randomize_questions: Boolean(formData.randomize_questions),
+                randomize_options: Boolean(formData.randomize_options),
+                enforce_single_device: Boolean(formData.enforce_single_device),
+                detect_tab_switching: Boolean(formData.detect_tab_switching),
+                max_tab_switches: Math.max(0, Math.min(50, Number(formData.max_tab_switches) || 0)),
+                require_admin_verification: Boolean(formData.require_admin_verification),
             };
 
             if (isEdit) {
@@ -395,7 +421,155 @@ export const ExamFormPage: React.FC = () => {
                     )}
                 </div>
 
-                {/* 6. Status */}
+                {/* 6. Anti-Cheating & Proctoring Security Controls */}
+                <div className="p-5 rounded-2xl bg-gradient-to-br from-slate-50 via-sky-50/40 to-amber-50/40 dark:from-slate-800/60 dark:via-slate-800/40 dark:to-slate-900 border border-sky-200/80 dark:border-slate-700 space-y-4">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200 dark:border-slate-700">
+                        <div className="flex items-start gap-2.5">
+                            <ShieldCheck className="w-5 h-5 text-sky-600 shrink-0 mt-0.5" />
+                            <div>
+                                <h3 className="text-sm font-black text-slate-900 dark:text-white">
+                                    পরীক্ষায় অসদুপায় প্রতিরোধ ও নিরাপত্তা (Anti-Cheating &amp; Proctoring)
+                                </h3>
+                                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                                    Server-side Timer, Auto Submission এবং Suspicious Activity Log সব পরীক্ষায় স্বয়ংক্রিয়ভাবে সক্রিয় থাকে।
+                                </p>
+                            </div>
+                        </div>
+
+                        <button
+                            type="button"
+                            onClick={() => setFormData({
+                                ...formData,
+                                one_attempt_only: true,
+                                require_phone_verification: true,
+                                randomize_questions: true,
+                                randomize_options: true,
+                                enforce_single_device: true,
+                                detect_tab_switching: true,
+                                max_tab_switches: 3,
+                                require_admin_verification: true,
+                            })}
+                            className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold shadow-xs cursor-pointer self-start sm:self-auto shrink-0"
+                        >
+                            🏆 Prize Exam Strict Mode (সব অন)
+                        </button>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                        <label className="flex items-start gap-2.5 p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 cursor-pointer">
+                            <input
+                                type="checkbox"
+                                checked={formData.one_attempt_only}
+                                onChange={e => setFormData({ ...formData, one_attempt_only: e.target.checked })}
+                                className="mt-0.5 w-4 h-4 accent-sky-600 rounded"
+                            />
+                            <div>
+                                <div className="font-bold text-slate-900 dark:text-white">One Account, One Attempt</div>
+                                <div className="text-[11px] text-slate-500">একটি অ্যাকাউন্ট থেকে মাত্র একবার পরীক্ষা দেওয়া যাবে।</div>
+                            </div>
+                        </label>
+
+                        <label className="flex items-start gap-2.5 p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 cursor-pointer">
+                            <input
+                                type="checkbox"
+                                checked={formData.require_phone_verification}
+                                onChange={e => setFormData({ ...formData, require_phone_verification: e.target.checked })}
+                                className="mt-0.5 w-4 h-4 accent-emerald-600 rounded"
+                            />
+                            <div>
+                                <div className="font-bold text-slate-900 dark:text-white">Mobile Number Verification (OTP)</div>
+                                <div className="text-[11px] text-slate-500">মোবাইল নম্বর OTP দিয়ে যাচাই না করলে পরীক্ষায় ঢুকতে পারবে না।</div>
+                            </div>
+                        </label>
+
+                        <label className="flex items-start gap-2.5 p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 cursor-pointer">
+                            <input
+                                type="checkbox"
+                                checked={formData.randomize_questions}
+                                onChange={e => setFormData({ ...formData, randomize_questions: e.target.checked })}
+                                className="mt-0.5 w-4 h-4 accent-sky-600 rounded"
+                            />
+                            <div>
+                                <div className="font-bold text-slate-900 dark:text-white">Question Randomization</div>
+                                <div className="text-[11px] text-slate-500">প্রতিটি শিক্ষার্থীর জন্য প্রশ্নের ক্রম ভিন্ন ভিন্ন হবে।</div>
+                            </div>
+                        </label>
+
+                        <label className="flex items-start gap-2.5 p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 cursor-pointer">
+                            <input
+                                type="checkbox"
+                                checked={formData.randomize_options}
+                                onChange={e => setFormData({ ...formData, randomize_options: e.target.checked })}
+                                className="mt-0.5 w-4 h-4 accent-sky-600 rounded"
+                            />
+                            <div>
+                                <div className="font-bold text-slate-900 dark:text-white">Option Randomization</div>
+                                <div className="text-[11px] text-slate-500">MCQ অপশনগুলোর (A/B/C/D) ক্রম এলোমেলো করে দেখাবে।</div>
+                            </div>
+                        </label>
+
+                        <label className="flex items-start gap-2.5 p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 cursor-pointer">
+                            <input
+                                type="checkbox"
+                                checked={formData.enforce_single_device}
+                                onChange={e => setFormData({ ...formData, enforce_single_device: e.target.checked })}
+                                className="mt-0.5 w-4 h-4 accent-rose-600 rounded"
+                            />
+                            <div>
+                                <div className="font-bold text-slate-900 dark:text-white">Multiple Device Login Restriction</div>
+                                <div className="text-[11px] text-slate-500">পরীক্ষা চলাকালে অন্য ডিভাইস থেকে লগইন করলে লগআউট ও ফ্ল্যাগ করবে।</div>
+                            </div>
+                        </label>
+
+                        <label className="flex items-start gap-2.5 p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 cursor-pointer">
+                            <input
+                                type="checkbox"
+                                checked={formData.require_admin_verification}
+                                onChange={e => setFormData({ ...formData, require_admin_verification: e.target.checked })}
+                                className="mt-0.5 w-4 h-4 accent-purple-600 rounded"
+                            />
+                            <div>
+                                <div className="font-bold text-slate-900 dark:text-white">Admin Result Verification</div>
+                                <div className="text-[11px] text-slate-500">অ্যাডমিন যাচাই করে অনুমোদন না করা পর্যন্ত ফলাফল Pending থাকবে।</div>
+                            </div>
+                        </label>
+                    </div>
+
+                    <div className="p-3.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+                        <label className="flex items-start gap-2.5 cursor-pointer">
+                            <input
+                                type="checkbox"
+                                checked={formData.detect_tab_switching}
+                                onChange={e => setFormData({ ...formData, detect_tab_switching: e.target.checked })}
+                                className="mt-0.5 w-4 h-4 accent-amber-600 rounded"
+                            />
+                            <div>
+                                <div className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                                    <ShieldAlert className="w-3.5 h-3.5 text-amber-500" />
+                                    <span>Tab Switching &amp; Copy/Paste Detection</span>
+                                </div>
+                                <div className="text-[11px] text-slate-500">ট্যাব পরিবর্তন, কপি-পেস্ট বা DevTools খুললে লগ করবে ও সীমা অতিক্রম করলে অটো সাবমিট হবে।</div>
+                            </div>
+                        </label>
+
+                        {formData.detect_tab_switching && (
+                            <div className="flex items-center gap-2 shrink-0">
+                                <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300">Max Switches:</span>
+                                <input
+                                    type="number"
+                                    min={0}
+                                    max={50}
+                                    value={formData.max_tab_switches}
+                                    onChange={e => setFormData({ ...formData, max_tab_switches: Number(e.target.value) })}
+                                    className="w-20 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-bold text-center text-slate-900 dark:text-white"
+                                />
+                                <span className="text-[10px] text-slate-400">(0 = শুধু লগ)</span>
+                            </div>
+                        )}
+                    </div>
+                </div>
+
+                {/* 7. Status */}
                 <div>
                     <label className="block text-sm font-semibold text-slate-900 dark:text-white mb-1.5">
                         Exam Status

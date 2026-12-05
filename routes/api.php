@@ -134,6 +134,10 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('courses/{courseId}/unlock', [NexPilotStudentController::class, 'unlockPilotForEnrolledCourse']);
     });
 
+    // Authenticated Student Mobile Verification (for Prize / Verified Exams)
+    Route::post('student/phone-verification/send-otp', [OtpController::class, 'sendAuthenticatedPhoneOtp']);
+    Route::post('student/phone-verification/verify-otp', [OtpController::class, 'verifyAuthenticatedPhoneOtp']);
+
     // Student Exam Taking & Review Routes
     Route::get('student/leaderboard', [ExamSubmissionController::class, 'studentLeaderboard']);
     Route::prefix('student/exams')->group(function () {
@@ -142,6 +146,8 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('leaderboard', [ExamSubmissionController::class, 'studentLeaderboard']);
         Route::get('submissions/{submission}', [ExamSubmissionController::class, 'studentSubmissionReview']);
         Route::get('{exam}/start', [ExamSubmissionController::class, 'studentStartExam']);
+        Route::post('{exam}/heartbeat', [ExamSubmissionController::class, 'studentHeartbeat']);
+        Route::post('{exam}/activity', [ExamSubmissionController::class, 'studentLogActivity']);
         Route::post('{exam}/submit', [ExamSubmissionController::class, 'studentSubmitExam']);
         Route::post('upload-attachment', [ExamSubmissionController::class, 'uploadAnswerAttachment']);
     });
@@ -191,10 +197,13 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('/{exam}/ai/generate-questions', [AiExamQuestionController::class, 'generateQuestions']);
         Route::post('/{exam}/ai/import-questions', [AiExamQuestionController::class, 'importQuestions']);
 
-        // Submissions & Evaluation
+        // Submissions, Proctoring Logs & Result Verification
         Route::get('/{exam}/submissions', [ExamSubmissionController::class, 'getSubmissions']);
+        Route::post('/{exam}/submissions/bulk-verify', [ExamSubmissionController::class, 'bulkVerifyCleanSubmissions']);
         Route::get('/{exam}/submissions/{submission}', [ExamSubmissionController::class, 'getSubmissionDetails']);
         Route::post('/{exam}/submissions/{submission}/evaluate', [ExamSubmissionController::class, 'evaluateSubmission']);
+        Route::post('/{exam}/submissions/{submission}/verify', [ExamSubmissionController::class, 'verifySubmission']);
+        Route::get('/{exam}/activity-logs', [ExamSubmissionController::class, 'getExamActivityLogs']);
     });
 
     // Announcements & Student Notifications (Admin & Teacher)

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { apiClient } from '../../api/client';
@@ -25,7 +25,11 @@ import {
     RotateCcw,
     Printer,
     Download,
-    ClipboardList
+    ClipboardList,
+    ShieldCheck,
+    ShieldAlert,
+    Smartphone,
+    Lock
 } from 'lucide-react';
 
 export const StudentExamRoomPage: React.FC = () => {
@@ -42,44 +46,294 @@ export const StudentExamRoomPage: React.FC = () => {
     // State for student answers: questionId -> { student_answer: string[], attachments: any[] }
     const [answersState, setAnswersState] = useState<Record<number, { student_answer: string[]; attachments: any[] }>>({});
 
-    // Countdown Timer in seconds
+    // Countdown Timer in seconds (Authoritative Server-Side Synced)
     const [timeLeftSeconds, setTimeLeftSeconds] = useState<number>(1800);
     const [isTimeUp, setIsTimeUp] = useState(false);
+
+    // Anti-Cheating & Proctoring State
+    const [securityConfig, setSecurityConfig] = useState({
+        one_attempt_only: true,
+        require_phone_verification: false,
+        randomize_questions: true,
+        randomize_options: true,
+        enforce_single_device: true,
+        detect_tab_switching: true,
+        max_tab_switches: 3,
+        require_admin_verification: false,
+    });
+    const [tabSwitchCount, setTabSwitchCount] = useState<number>(0);
+    const [proctorWarning, setProctorWarning] = useState<string | null>(null);
+    const [deviceConflictMsg, setDeviceConflictMsg] = useState<string | null>(null);
+
+    // Inline Mobile Number Verification Gate State
+    const [requiresPhoneVerification, setRequiresPhoneVerification] = useState(false);
+    const [verificationPhone, setVerificationPhone] = useState('');
+    const [otpSent, setOtpSent] = useState(false);
+    const [otpCode, setOtpCode] = useState('');
+    const [otpLoading, setOtpLoading] = useState(false);
+    const [otpFeedback, setOtpFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
     // Result screen state
     const [resultData, setResultData] = useState<any>(null);
     const [reviewFilter, setReviewFilter] = useState<'all' | 'correct' | 'wrong' | 'skipped'>('all');
     const [uploadingPaperId, setUploadingPaperId] = useState<number | null>(null);
 
+    // Refs to prevent duplicate auto-submit & keep latest answers for heartbeat/listeners
+    const answersRef = useRef(answersState);
+    const autoSubmitTriggeredRef = useRef(false);
+    const lastTabEventAtRef = useRef(0);
+    const isExamActiveRef = useRef(false);
+
+    useEffect(() => {
+        answersRef.current = answersState;
+    }, [answersState]);
+
+    useEffect(() => {
+        isExamActiveRef.current = !loading && !resultData && !requiresPhoneVerification && !deviceConflictMsg && Boolean(exam);
+    }, [loading, resultData, requiresPhoneVerification, deviceConflictMsg, exam]);
+
     useEffect(() => {
         startOrResumeExam();
     }, [examId]);
 
-    // Timer interval
-    useEffect(() => {
-        if (!resultData && timeLeftSeconds > 0) {
-            const timer = setInterval(() => {
-                setTimeLeftSeconds(prev => {
-                    if (prev <= 1) {
-                        clearInterval(timer);
-                        setIsTimeUp(true);
-                        handleAutoSubmit();
-                        return 0;
-                    }
-                    return prev - 1;
-                });
-            }, 1000);
-            return () => clearInterval(timer);
+    const buildAnswersPayload = useCallback(() => {
+        return Object.entries(answersRef.current).map(([qId, data]) => ({
+            question_id: Number(qId),
+            student_answer: data.student_answer,
+            attachments: data.attachments,
+        }));
+    }, []);
+
+    const submitAnswers = useCallback(async (autoSubmitted = false, autoSubmitReason?: string) => {
+        if (autoSubmitTriggeredRef.current && autoSubmitted) return;
+        if (autoSubmitted) {
+            autoSubmitTriggeredRef.current = true;
         }
-    }, [timeLeftSeconds, resultData]);
+        try {
+            setSubmitting(true);
+            const res = await apiClient.post(`/student/exams/${examId}/submit`, {
+                answers: buildAnswersPayload(),
+                auto_submitted: autoSubmitted,
+                auto_submit_reason: autoSubmitReason || null,
+            });
+
+            setSubmission(res.data.submission);
+            setResultData(res.data.summary);
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        } catch (err: any) {
+            if (!autoSubmitted) {
+                alert(err.response?.data?.message || 'Failed to submit exam answers.');
+            }
+            autoSubmitTriggeredRef.current = false;
+        } finally {
+            setSubmitting(false);
+        }
+    }, [examId, buildAnswersPayload]);
+
+    // 1-second local tick synced to authoritative server timer; auto-submits immediately at 00:00
+    useEffect(() => {
+        if (loading || resultData || requiresPhoneVerification || deviceConflictMsg || !exam) return;
+
+        const timer = setInterval(() => {
+            setTimeLeftSeconds(prev => {
+                if (prev <= 1) {
+                    clearInterval(timer);
+                    setIsTimeUp(true);
+                    if (!autoSubmitTriggeredRef.current) {
+                        submitAnswers(true, 'time_expired');
+                    }
+                    return 0;
+                }
+                return prev - 1;
+            });
+        }, 1000);
+
+        return () => clearInterval(timer);
+    }, [loading, resultData, requiresPhoneVerification, deviceConflictMsg, exam, submitAnswers]);
+
+    // Periodic Server-Side Timer Heartbeat + Draft Answers Auto-Save + Single-Device Guard (every 15s)
+    useEffect(() => {
+        if (loading || resultData || requiresPhoneVerification || deviceConflictMsg || !exam) return;
+
+        const syncHeartbeat = async () => {
+            if (!isExamActiveRef.current || autoSubmitTriggeredRef.current) return;
+            try {
+                const { data } = await apiClient.post(`/student/exams/${examId}/heartbeat`, {
+                    draft_answers: answersRef.current,
+                });
+
+                if (data.auto_submitted && data.submission && data.summary) {
+                    autoSubmitTriggeredRef.current = true;
+                    setSubmission(data.submission);
+                    setResultData(data.summary);
+                    return;
+                }
+
+                if (typeof data.remaining_seconds === 'number') {
+                    setTimeLeftSeconds(data.remaining_seconds);
+                    if (data.remaining_seconds <= 0 && !autoSubmitTriggeredRef.current) {
+                        setIsTimeUp(true);
+                        submitAnswers(true, 'time_expired');
+                    }
+                }
+            } catch (err: any) {
+                if (err.response?.status === 409 && err.response?.data?.device_conflict) {
+                    setDeviceConflictMsg(err.response.data.message || 'অন্য ডিভাইস থেকে লগইন শনাক্ত হওয়ায় পরীক্ষা বন্ধ করা হয়েছে।');
+                }
+            }
+        };
+
+        const heartbeatTimer = setInterval(syncHeartbeat, 15000);
+        return () => clearInterval(heartbeatTimer);
+    }, [examId, loading, resultData, requiresPhoneVerification, deviceConflictMsg, exam, submitAnswers]);
+
+    // Tab Switching Detection + Copy/Paste/Right-Click/DevTools Anti-Cheating Listeners
+    useEffect(() => {
+        if (loading || resultData || requiresPhoneVerification || deviceConflictMsg || !exam) return;
+        if (!securityConfig.detect_tab_switching) return;
+
+        const reportActivity = async (eventType: string, details: Record<string, any> = {}) => {
+            if (!isExamActiveRef.current || autoSubmitTriggeredRef.current) return;
+
+            if (eventType === 'tab_switch' || eventType === 'window_blur') {
+                const nowMs = Date.now();
+                if (nowMs - lastTabEventAtRef.current < 1500) {
+                    return; // Debounce paired visibilitychange + blur firing simultaneously
+                }
+                lastTabEventAtRef.current = nowMs;
+            }
+
+            try {
+                const { data } = await apiClient.post(`/student/exams/${examId}/activity`, {
+                    event_type: eventType,
+                    details,
+                });
+
+                if (typeof data.tab_switch_count === 'number') {
+                    setTabSwitchCount(data.tab_switch_count);
+                }
+
+                if (eventType === 'tab_switch' || eventType === 'window_blur') {
+                    const maxSw = data.max_tab_switches ?? securityConfig.max_tab_switches;
+                    if (maxSw > 0) {
+                        setProctorWarning(`⚠️ সতর্কতা! ট্যাব/উইন্ডো পরিবর্তন শনাক্ত হয়েছে (${data.tab_switch_count}/${maxSw})। সীমা অতিক্রম করলে পরীক্ষা স্বয়ংক্রিয়ভাবে জমা হয়ে যাবে!`);
+                    } else {
+                        setProctorWarning(`⚠️ সতর্কতা! ট্যাব পরিবর্তন শনাক্ত হয়েছে (${data.tab_switch_count} বার) এবং এটি অ্যাডমিন লগে রেকর্ড করা হয়েছে।`);
+                    }
+                } else {
+                    setProctorWarning('⚠️ সতর্কতা! পরীক্ষার সময় কপি, পেস্ট বা রাইট-ক্লিক নিষিদ্ধ — ঘটনাটি সন্দেহজনক লগে রেকর্ড করা হয়েছে।');
+                }
+
+                if (data.should_auto_submit && !autoSubmitTriggeredRef.current) {
+                    setProctorWarning('⛔ সর্বোচ্চ ট্যাব পরিবর্তনের সীমা অতিক্রম হওয়ায় আপনার পরীক্ষা স্বয়ংক্রিয়ভাবে জমা দেওয়া হচ্ছে...');
+                    submitAnswers(true, 'tab_switch_limit');
+                }
+            } catch {
+                // Silent fail on network blip
+            }
+        };
+
+        const onVisibilityChange = () => {
+            if (document.hidden) {
+                reportActivity('tab_switch', { hidden: true });
+            }
+        };
+        const onWindowBlur = () => {
+            reportActivity('window_blur', { focused: false });
+        };
+        const onCopy = (e: ClipboardEvent) => {
+            e.preventDefault();
+            reportActivity('copy_attempt');
+        };
+        const onPaste = (e: ClipboardEvent) => {
+            e.preventDefault();
+            reportActivity('paste_attempt');
+        };
+        const onContextMenu = (e: MouseEvent) => {
+            e.preventDefault();
+            reportActivity('context_menu');
+        };
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (
+                e.key === 'F12' ||
+                (e.ctrlKey && e.shiftKey && ['I', 'J', 'C'].includes(e.key.toUpperCase())) ||
+                (e.ctrlKey && ['U', 'C', 'V'].includes(e.key.toUpperCase()))
+            ) {
+                if (e.key === 'F12' || (e.ctrlKey && e.shiftKey)) {
+                    e.preventDefault();
+                    reportActivity('devtools_shortcut', { key: e.key });
+                }
+            }
+        };
+
+        document.addEventListener('visibilitychange', onVisibilityChange);
+        window.addEventListener('blur', onWindowBlur);
+        document.addEventListener('copy', onCopy);
+        document.addEventListener('paste', onPaste);
+        document.addEventListener('contextmenu', onContextMenu);
+        document.addEventListener('keydown', onKeyDown);
+
+        return () => {
+            document.removeEventListener('visibilitychange', onVisibilityChange);
+            window.removeEventListener('blur', onWindowBlur);
+            document.removeEventListener('copy', onCopy);
+            document.removeEventListener('paste', onPaste);
+            document.removeEventListener('contextmenu', onContextMenu);
+            document.removeEventListener('keydown', onKeyDown);
+        };
+    }, [examId, loading, resultData, requiresPhoneVerification, deviceConflictMsg, exam, securityConfig, submitAnswers]);
+
+    const handleSendVerificationOtp = async () => {
+        setOtpLoading(true);
+        setOtpFeedback(null);
+        try {
+            const { data } = await apiClient.post('/student/phone-verification/send-otp');
+            if (data.phone_verified) {
+                setRequiresPhoneVerification(false);
+                await startOrResumeExam();
+                return;
+            }
+            setOtpSent(true);
+            setOtpFeedback({ type: 'success', text: data.message || 'আপনার মোবাইলে ৬ ডিজিটের OTP পাঠানো হয়েছে।' });
+        } catch (err: any) {
+            setOtpFeedback({ type: 'error', text: err.response?.data?.message || 'OTP পাঠাতে সমস্যা হয়েছে।' });
+        } finally {
+            setOtpLoading(false);
+        }
+    };
+
+    const handleVerifyPhoneOtp = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (otpCode.trim().length !== 6) {
+            setOtpFeedback({ type: 'error', text: 'সঠিক ৬ ডিজিটের OTP কোড লিখুন।' });
+            return;
+        }
+        setOtpLoading(true);
+        setOtpFeedback(null);
+        try {
+            const { data } = await apiClient.post('/student/phone-verification/verify-otp', {
+                otp: otpCode.trim(),
+            });
+            setOtpFeedback({ type: 'success', text: data.message || 'মোবাইল নম্বর যাচাই হয়েছে!' });
+            setRequiresPhoneVerification(false);
+            await startOrResumeExam();
+        } catch (err: any) {
+            setOtpFeedback({ type: 'error', text: err.response?.data?.message || 'ভুল OTP কোড।' });
+        } finally {
+            setOtpLoading(false);
+        }
+    };
 
     const startOrResumeExam = async () => {
         try {
             setLoading(true);
+            setRequiresPhoneVerification(false);
+            setDeviceConflictMsg(null);
+            autoSubmitTriggeredRef.current = false;
+
             const res = await apiClient.get(`/student/exams/${examId}/start`);
 
             if (res.data.already_submitted) {
-                // Student already submitted, show results directly
                 const sub: ExamSubmission = res.data.submission;
                 setExam(res.data.exam);
                 setSubmission(sub);
@@ -96,6 +350,12 @@ export const StudentExamRoomPage: React.FC = () => {
                     negative_marks_deducted: sub.negative_marks_deducted,
                     merit_position: sub.merit_position,
                     requires_teacher_grading: sub.status === 'submitted',
+                    auto_submitted: Boolean(sub.auto_submitted),
+                    auto_submit_reason: sub.auto_submit_reason,
+                    tab_switch_count: sub.tab_switch_count ?? 0,
+                    is_flagged_suspicious: Boolean(sub.is_flagged_suspicious),
+                    verification_status: sub.verification_status ?? 'verified',
+                    require_admin_verification: Boolean(res.data.exam?.require_admin_verification),
                 });
                 return;
             }
@@ -103,25 +363,42 @@ export const StudentExamRoomPage: React.FC = () => {
             setExam(res.data.exam);
             setQuestions(res.data.questions || []);
             setSubmission(res.data.submission);
+            if (res.data.security_config) {
+                setSecurityConfig(res.data.security_config);
+            }
+            if (res.data.submission?.tab_switch_count) {
+                setTabSwitchCount(Number(res.data.submission.tab_switch_count));
+            }
 
-            // Calculate remaining time from started_at
-            const durationSec = (res.data.exam.duration_minutes || 30) * 60;
-            const startedAt = new Date(res.data.submission.started_at).getTime();
-            const elapsedSec = Math.floor((Date.now() - startedAt) / 1000);
-            const remaining = Math.max(0, durationSec - elapsedSec);
+            // Use authoritative server-calculated remaining_seconds (never client clock)
+            const remaining = typeof res.data.remaining_seconds === 'number'
+                ? Math.max(0, res.data.remaining_seconds)
+                : Math.max(0, (res.data.exam.duration_minutes || 30) * 60);
 
             setTimeLeftSeconds(remaining);
             if (remaining === 0) {
                 setIsTimeUp(true);
             }
 
-            // Initialize empty answers state
+            // Initialize answers state and restore any server-saved draft_answers
+            const savedDrafts = res.data.draft_answers && typeof res.data.draft_answers === 'object'
+                ? res.data.draft_answers
+                : {};
             const initialAns: Record<number, { student_answer: string[]; attachments: any[] }> = {};
             (res.data.questions || []).forEach((q: ExamQuestion) => {
-                initialAns[q.id] = { student_answer: [], attachments: [] };
+                const saved = savedDrafts[q.id] || savedDrafts[String(q.id)];
+                initialAns[q.id] = {
+                    student_answer: Array.isArray(saved?.student_answer) ? saved.student_answer : [],
+                    attachments: Array.isArray(saved?.attachments) ? saved.attachments : [],
+                };
             });
             setAnswersState(initialAns);
         } catch (err: any) {
+            if (err.response?.status === 403 && err.response?.data?.error_code === 'PHONE_VERIFICATION_REQUIRED') {
+                setRequiresPhoneVerification(true);
+                setVerificationPhone(err.response.data.phone || user?.phone || '');
+                return;
+            }
             alert(err.response?.data?.message || 'Failed to start exam.');
             navigate('/student/my-courses');
         } finally {
@@ -206,34 +483,6 @@ export const StudentExamRoomPage: React.FC = () => {
         });
     };
 
-    const handleAutoSubmit = () => {
-        alert('Your allocated exam time has expired! Your answers are being submitted automatically.');
-        submitAnswers();
-    };
-
-    const submitAnswers = async () => {
-        try {
-            setSubmitting(true);
-            const answersPayload = Object.entries(answersState).map(([qId, data]) => ({
-                question_id: Number(qId),
-                student_answer: data.student_answer,
-                attachments: data.attachments,
-            }));
-
-            const res = await apiClient.post(`/student/exams/${examId}/submit`, {
-                answers: answersPayload,
-            });
-
-            setSubmission(res.data.submission);
-            setResultData(res.data.summary);
-            window.scrollTo({ top: 0, behavior: 'smooth' });
-        } catch (err: any) {
-            alert(err.response?.data?.message || 'Failed to submit exam answers.');
-        } finally {
-            setSubmitting(false);
-        }
-    };
-
     const formatTime = (seconds: number) => {
         const mins = Math.floor(seconds / 60);
         const secs = seconds % 60;
@@ -244,7 +493,110 @@ export const StudentExamRoomPage: React.FC = () => {
         return (
             <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex flex-col items-center justify-center text-slate-400">
                 <Loader2 className="w-8 h-8 animate-spin text-sky-500 mb-3" />
-                <p className="text-sm font-medium">Preparing exam room...</p>
+                <p className="text-sm font-medium">Preparing secure exam room...</p>
+            </div>
+        );
+    }
+
+    // MOBILE NUMBER VERIFICATION GATE (OTP Required before Prize Exam)
+    if (requiresPhoneVerification) {
+        return (
+            <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex items-center justify-center p-4">
+                <div className="max-w-md w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 sm:p-8 shadow-xl space-y-5">
+                    <div className="w-14 h-14 rounded-2xl bg-emerald-100 dark:bg-emerald-950 text-emerald-600 flex items-center justify-center mx-auto">
+                        <Smartphone className="w-7 h-7" />
+                    </div>
+                    <div className="text-center space-y-1">
+                        <h2 className="text-xl font-black text-slate-900 dark:text-white">
+                            মোবাইল নম্বর যাচাইকরণ প্রয়োজন
+                        </h2>
+                        <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                            পরীক্ষায় অসদুপায় প্রতিরোধ ও পুরস্কারের স্বচ্ছতা নিশ্চিত করতে আপনার নিবন্ধিত মোবাইল নম্বর (<strong className="font-mono text-slate-800 dark:text-slate-200">{verificationPhone}</strong>) OTP দিয়ে যাচাই করুন।
+                        </p>
+                    </div>
+
+                    {otpFeedback && (
+                        <div className={`p-3 rounded-xl text-xs font-semibold border ${
+                            otpFeedback.type === 'success'
+                                ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                                : 'bg-rose-50 border-rose-200 text-rose-800'
+                        }`}>
+                            {otpFeedback.text}
+                        </div>
+                    )}
+
+                    {!otpSent ? (
+                        <button
+                            type="button"
+                            onClick={handleSendVerificationOtp}
+                            disabled={otpLoading}
+                            className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm shadow-md cursor-pointer disabled:opacity-50 flex items-center justify-center gap-2"
+                        >
+                            {otpLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <ShieldCheck className="w-4 h-4" />}
+                            <span>৬ ডিজিটের OTP পাঠান</span>
+                        </button>
+                    ) : (
+                        <form onSubmit={handleVerifyPhoneOtp} className="space-y-4">
+                            <div>
+                                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+                                    মোবাইলে প্রাপ্ত ৬ ডিজিটের OTP কোড দিন
+                                </label>
+                                <input
+                                    type="text"
+                                    inputMode="numeric"
+                                    maxLength={6}
+                                    value={otpCode}
+                                    onChange={e => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                                    placeholder="123456"
+                                    className="w-full px-4 py-3 rounded-xl border-2 border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-center font-mono text-xl font-black tracking-[0.4em] text-slate-900 dark:text-white focus:border-emerald-500 focus:outline-none"
+                                />
+                            </div>
+                            <button
+                                type="submit"
+                                disabled={otpLoading || otpCode.length !== 6}
+                                className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm shadow-md cursor-pointer disabled:opacity-50 flex items-center justify-center gap-2"
+                            >
+                                {otpLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
+                                <span>যাচাই করে পরীক্ষায় প্রবেশ করুন</span>
+                            </button>
+                            <button
+                                type="button"
+                                onClick={handleSendVerificationOtp}
+                                disabled={otpLoading}
+                                className="w-full py-2 text-xs font-bold text-sky-600 hover:underline cursor-pointer"
+                            >
+                                পুনরায় OTP পাঠান
+                            </button>
+                        </form>
+                    )}
+
+                    <div className="pt-2 text-center border-t border-slate-100 dark:border-slate-800">
+                        <Link to="/student/exams" className="text-xs font-semibold text-slate-500 hover:text-slate-800">
+                            ← পরীক্ষাসমূহে ফিরে যান
+                        </Link>
+                    </div>
+                </div>
+            </div>
+        );
+    }
+
+    // SINGLE-DEVICE LOGIN CONFLICT LOCK SCREEN
+    if (deviceConflictMsg) {
+        return (
+            <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex items-center justify-center p-4">
+                <div className="max-w-md w-full bg-white dark:bg-slate-900 border border-rose-200 dark:border-rose-900 rounded-3xl p-6 sm:p-8 shadow-xl text-center space-y-4">
+                    <div className="w-14 h-14 rounded-2xl bg-rose-100 dark:bg-rose-950 text-rose-600 flex items-center justify-center mx-auto">
+                        <Lock className="w-7 h-7" />
+                    </div>
+                    <h2 className="text-xl font-black text-rose-700 dark:text-rose-400">একাধিক ডিভাইস শনাক্ত হয়েছে!</h2>
+                    <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">{deviceConflictMsg}</p>
+                    <Link
+                        to="/student/exams"
+                        className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-bold"
+                    >
+                        পরীক্ষা তালিকায় ফিরে যান
+                    </Link>
+                </div>
             </div>
         );
     }
@@ -346,13 +698,52 @@ export const StudentExamRoomPage: React.FC = () => {
                             {exam?.title}
                         </p>
 
-                        {/* Merit Position Badge */}
-                        <div className="mt-5 inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-gradient-to-r from-amber-500/10 via-purple-500/10 to-sky-500/10 border border-amber-300 dark:border-amber-800/60 print:bg-amber-50 print:border-amber-300">
-                            <Award className="w-5 h-5 text-amber-500" />
-                            <span className="text-sm font-bold text-slate-800 dark:text-slate-100">
-                                Your Rank (Merit Position): <span className="text-amber-600 dark:text-amber-400 text-lg">#{resultData.merit_position}</span>
-                            </span>
+                        {/* Merit Position & Admin Verification Status Badges */}
+                        <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+                            {resultData.verification_status === 'disqualified' ? (
+                                <div className="inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-rose-50 dark:bg-rose-950/60 border border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-sm font-bold">
+                                    <XCircle className="w-5 h-5" />
+                                    <span>অসদুপায়ের কারণে ফলাফল বাতিল (Disqualified)</span>
+                                </div>
+                            ) : (
+                                <div className="inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-gradient-to-r from-amber-500/10 via-purple-500/10 to-sky-500/10 border border-amber-300 dark:border-amber-800/60 print:bg-amber-50 print:border-amber-300">
+                                    <Award className="w-5 h-5 text-amber-500" />
+                                    <span className="text-sm font-bold text-slate-800 dark:text-slate-100">
+                                        Your Rank (Merit Position): <span className="text-amber-600 dark:text-amber-400 text-lg">#{resultData.merit_position ?? '—'}</span>
+                                    </span>
+                                </div>
+                            )}
+
+                            {resultData.verification_status === 'verified' && (
+                                <span className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-2xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 text-xs font-bold">
+                                    <ShieldCheck className="w-4 h-4" />
+                                    <span>Admin Verified ✓</span>
+                                </span>
+                            )}
+                            {resultData.verification_status === 'pending' && (
+                                <span className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-2xl bg-amber-50 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-800 text-amber-700 dark:text-amber-300 text-xs font-bold">
+                                    <Clock className="w-4 h-4" />
+                                    <span>অ্যাডমিন যাচাইয়ের অপেক্ষায় (Pending Verification)</span>
+                                </span>
+                            )}
+                            {resultData.verification_status === 'flagged' && (
+                                <span className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-2xl bg-orange-50 dark:bg-orange-950/60 border border-orange-300 dark:border-orange-800 text-orange-700 dark:text-orange-300 text-xs font-bold">
+                                    <ShieldAlert className="w-4 h-4" />
+                                    <span>পর্যালোচনাধীন (Under Admin Review)</span>
+                                </span>
+                            )}
                         </div>
+
+                        {resultData.auto_submitted && (
+                            <div className="mt-3 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-sky-50 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-800 text-sky-700 dark:text-sky-300 text-xs font-semibold">
+                                <Clock className="w-3.5 h-3.5" />
+                                <span>
+                                    {resultData.auto_submit_reason === 'tab_switch_limit'
+                                        ? 'সর্বোচ্চ ট্যাব পরিবর্তনের সীমা অতিক্রম করায় পরীক্ষাটি স্বয়ংক্রিয়ভাবে জমা হয়েছে।'
+                                        : 'নির্ধারিত সময় শেষ হওয়ায় আপনার পরীক্ষাটি স্বয়ংক্রিয়ভাবে (Auto-Submitted) জমা হয়েছে।'}
+                                </span>
+                            </div>
+                        )}
 
                         {/* Score Big Display */}
                         <div className="mt-8 py-6 border-y border-slate-100 dark:border-slate-800 flex items-center justify-center gap-8 print:py-3 print:mt-4">
@@ -676,17 +1067,52 @@ export const StudentExamRoomPage: React.FC = () => {
                         </p>
                     </div>
 
-                    {/* Timer Badge */}
-                    <div className={`px-4 py-1.5 rounded-2xl font-mono text-sm sm:text-base font-bold flex items-center gap-2 border shadow-sm ${
-                        timeLeftSeconds < 300
-                            ? 'bg-rose-50 text-rose-600 border-rose-200 dark:bg-rose-950/60 dark:border-rose-900 animate-pulse'
-                            : 'bg-sky-50 text-sky-600 border-sky-200 dark:bg-sky-950/60 dark:border-sky-900'
-                    }`}>
-                        <Clock className="w-4 h-4 shrink-0" />
-                        <span>{formatTime(timeLeftSeconds)}</span>
+                    {/* Security Status & Server Timer Badge */}
+                    <div className="flex items-center gap-2.5 shrink-0">
+                        {securityConfig.detect_tab_switching && (
+                            <div className={`hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-2xl text-xs font-bold border ${
+                                tabSwitchCount > 0
+                                    ? 'bg-amber-50 text-amber-700 border-amber-300 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800'
+                                    : 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800'
+                            }`} title="Proctoring & Tab Switch Guard Active">
+                                <ShieldCheck className="w-3.5 h-3.5" />
+                                <span>
+                                    {tabSwitchCount > 0
+                                        ? `Tab Switch: ${tabSwitchCount}${securityConfig.max_tab_switches > 0 ? `/${securityConfig.max_tab_switches}` : ''}`
+                                        : 'Proctored'}
+                                </span>
+                            </div>
+                        )}
+                        <div className={`px-4 py-1.5 rounded-2xl font-mono text-sm sm:text-base font-bold flex items-center gap-2 border shadow-sm ${
+                            timeLeftSeconds < 300
+                                ? 'bg-rose-50 text-rose-600 border-rose-200 dark:bg-rose-950/60 dark:border-rose-900 animate-pulse'
+                                : 'bg-sky-50 text-sky-600 border-sky-200 dark:bg-sky-950/60 dark:border-sky-900'
+                        }`}>
+                            <Clock className="w-4 h-4 shrink-0" />
+                            <span>{formatTime(timeLeftSeconds)}</span>
+                        </div>
                     </div>
                 </div>
             </header>
+
+            {/* Live Proctoring / Tab Switch Warning Banner */}
+            {proctorWarning && (
+                <div className="max-w-4xl mx-auto px-4 sm:px-6 pt-4">
+                    <div className="p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/60 border border-rose-300 dark:border-rose-800 text-rose-800 dark:text-rose-200 text-xs sm:text-sm font-bold flex items-center justify-between gap-3 shadow-xs">
+                        <div className="flex items-center gap-2">
+                            <ShieldAlert className="w-5 h-5 text-rose-600 shrink-0" />
+                            <span>{proctorWarning}</span>
+                        </div>
+                        <button
+                            type="button"
+                            onClick={() => setProctorWarning(null)}
+                            className="p-1 rounded-lg hover:bg-rose-100 dark:hover:bg-rose-900 cursor-pointer"
+                        >
+                            <X className="w-4 h-4" />
+                        </button>
+                    </div>
+                </div>
+            )}
 
             {/* Questions Container */}
             <main className="max-w-4xl mx-auto p-4 sm:p-6 space-y-6 mt-4">
@@ -884,7 +1310,7 @@ export const StudentExamRoomPage: React.FC = () => {
                         type="button"
                         onClick={() => {
                             if (window.confirm('Are you sure you want to submit your exam answers? You cannot change your submission once submitted.')) {
-                                submitAnswers();
+                                submitAnswers(false);
                             }
                         }}
                         disabled={submitting}

@@ -34,6 +34,14 @@ class Exam extends Model
         'status',
         'start_time',
         'end_time',
+        'one_attempt_only',
+        'require_phone_verification',
+        'randomize_questions',
+        'randomize_options',
+        'enforce_single_device',
+        'detect_tab_switching',
+        'max_tab_switches',
+        'require_admin_verification',
     ];
 
     protected $casts = [
@@ -44,6 +52,14 @@ class Exam extends Model
         'duration_minutes' => 'integer',
         'start_time' => 'datetime',
         'end_time' => 'datetime',
+        'one_attempt_only' => 'boolean',
+        'require_phone_verification' => 'boolean',
+        'randomize_questions' => 'boolean',
+        'randomize_options' => 'boolean',
+        'enforce_single_device' => 'boolean',
+        'detect_tab_switching' => 'boolean',
+        'max_tab_switches' => 'integer',
+        'require_admin_verification' => 'boolean',
     ];
 
     protected $appends = [

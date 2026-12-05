@@ -25,7 +25,11 @@ import {
     Pen,
     Sparkles,
     Flame,
-    Timer
+    Timer,
+    ShieldCheck,
+    ShieldAlert,
+    Ban,
+    Activity
 } from 'lucide-react';
 
 const formatDuration = (seconds?: number | null): string => {
@@ -52,6 +56,11 @@ export const ExamSubmissionsPage: React.FC = () => {
     const [loading, setLoading] = useState(true);
     const [search, setSearch] = useState('');
     const [statusFilter, setStatusFilter] = useState('');
+    const [verificationFilter, setVerificationFilter] = useState('');
+    const [flaggedOnly, setFlaggedOnly] = useState(false);
+    const [bulkVerifying, setBulkVerifying] = useState(false);
+    const [verifying, setVerifying] = useState(false);
+    const [verificationNotes, setVerificationNotes] = useState('');
     const [page, setPage] = useState(1);
     const [totalPages, setTotalPages] = useState(1);
 
@@ -180,7 +189,7 @@ export const ExamSubmissionsPage: React.FC = () => {
 
     useEffect(() => {
         fetchSubmissions();
-    }, [id, search, statusFilter, page]);
+    }, [id, search, statusFilter, verificationFilter, flaggedOnly, page]);
 
     const fetchSubmissions = async () => {
         try {
@@ -188,6 +197,8 @@ export const ExamSubmissionsPage: React.FC = () => {
             const params: any = { page };
             if (search) params.search = search;
             if (statusFilter) params.status = statusFilter;
+            if (verificationFilter) params.verification_status = verificationFilter;
+            if (flaggedOnly) params.flagged_only = 1;
 
             const res = await apiClient.get(`/exams/${id}/submissions`, { params });
             setExam(res.data.exam);
@@ -201,6 +212,41 @@ export const ExamSubmissionsPage: React.FC = () => {
         }
     };
 
+    const handleVerifySubmission = async (status: 'verified' | 'flagged' | 'disqualified' | 'pending') => {
+        if (!selectedSubmission) return;
+        if (status === 'disqualified' && !window.confirm('আপনি কি নিশ্চিতভাবে এই শিক্ষার্থীর ফলাফল বাতিল (Disqualify) করতে চান? এটি মেধাতালিকা থেকে বাদ যাবে।')) {
+            return;
+        }
+        try {
+            setVerifying(true);
+            const { data } = await apiClient.post(`/exams/${id}/submissions/${selectedSubmission.id}/verify`, {
+                verification_status: status,
+                verification_notes: verificationNotes.trim() || null,
+            });
+            setSelectedSubmission(prev => prev ? { ...prev, ...data.submission } : data.submission);
+            fetchSubmissions();
+            alert(data.message);
+        } catch (err: any) {
+            alert(err.response?.data?.message || 'Failed to update verification status.');
+        } finally {
+            setVerifying(false);
+        }
+    };
+
+    const handleBulkVerifyClean = async () => {
+        if (!window.confirm('সকল সন্দেহমুক্ত (non-flagged) Pending ফলাফল এক ক্লিকে Verified করতে চান?')) return;
+        try {
+            setBulkVerifying(true);
+            const { data } = await apiClient.post(`/exams/${id}/submissions/bulk-verify`);
+            alert(data.message);
+            fetchSubmissions();
+        } catch (err: any) {
+            alert(err.response?.data?.message || 'Bulk verification failed.');
+        } finally {
+            setBulkVerifying(false);
+        }
+    };
+
     const openEvaluationModal = async (sub: ExamSubmission) => {
         try {
             setSubmissionDetailsLoading(true);
@@ -209,6 +255,7 @@ export const ExamSubmissionsPage: React.FC = () => {
             const fullSub: ExamSubmission = res.data.submission;
             setSelectedSubmission(fullSub);
             setOverallNotes(fullSub.evaluation_notes || '');
+            setVerificationNotes(fullSub.verification_notes || '');
 
             // Initialize grading state from existing answers
             const initialGrading: Record<number, { marks: number; feedback: string }> = {};
@@ -283,7 +330,18 @@ export const ExamSubmissionsPage: React.FC = () => {
                     </div>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
+                    {(stats?.pending_verification_count ?? 0) > 0 && (
+                        <button
+                            type="button"
+                            onClick={handleBulkVerifyClean}
+                            disabled={bulkVerifying}
+                            className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-xs cursor-pointer disabled:opacity-50"
+                        >
+                            {bulkVerifying ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ShieldCheck className="w-4 h-4" />}
+                            <span>Verify All Clean ({stats.pending_verification_count})</span>
+                        </button>
+                    )}
                     <Link
                         to={`${basePath}/${id}/builder`}
                         className="px-4 py-2 rounded-xl bg-sky-50 dark:bg-sky-950 text-sky-600 dark:text-sky-300 hover:bg-sky-100 text-xs font-semibold border border-sky-200 dark:border-sky-800"
@@ -294,7 +352,7 @@ export const ExamSubmissionsPage: React.FC = () => {
             </div>
 
             {/* Quick Stats Cards */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
                 <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-sm">
                     <p className="text-xs text-slate-500">Total Candidates</p>
                     <p className="text-2xl font-bold text-slate-900 dark:text-white mt-1">
@@ -302,21 +360,33 @@ export const ExamSubmissionsPage: React.FC = () => {
                     </p>
                 </div>
                 <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-sm">
-                    <p className="text-xs text-slate-500">Evaluated Submissions</p>
-                    <p className="text-2xl font-bold text-emerald-600 dark:text-emerald-400 mt-1">
-                        {stats?.evaluated_count || 0}
-                    </p>
-                </div>
-                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-sm">
-                    <p className="text-xs text-slate-500">Pending Review</p>
-                    <p className="text-2xl font-bold text-amber-500 mt-1">
-                        {stats?.pending_count || 0}
-                    </p>
-                </div>
-                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-sm">
-                    <p className="text-xs text-slate-500">Highest Marks</p>
+                    <p className="text-xs text-slate-500">Highest Net Score</p>
                     <p className="text-2xl font-bold text-purple-600 dark:text-purple-400 mt-1">
                         {stats?.highest_marks || 0}
+                    </p>
+                </div>
+                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-sm">
+                    <p className="text-xs text-slate-500">Admin Verified</p>
+                    <p className="text-2xl font-bold text-emerald-600 dark:text-emerald-400 mt-1">
+                        {stats?.verified_count || 0}
+                    </p>
+                </div>
+                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-sm">
+                    <p className="text-xs text-slate-500">Pending Verify</p>
+                    <p className="text-2xl font-bold text-amber-500 mt-1">
+                        {stats?.pending_verification_count || 0}
+                    </p>
+                </div>
+                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-sm">
+                    <p className="text-xs text-slate-500">Flagged Suspicious</p>
+                    <p className="text-2xl font-bold text-orange-600 dark:text-orange-400 mt-1">
+                        {stats?.flagged_count || 0}
+                    </p>
+                </div>
+                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-sm">
+                    <p className="text-xs text-slate-500">Disqualified</p>
+                    <p className="text-2xl font-bold text-rose-600 dark:text-rose-400 mt-1">
+                        {stats?.disqualified_count || 0}
                     </p>
                 </div>
             </div>
@@ -365,16 +435,38 @@ export const ExamSubmissionsPage: React.FC = () => {
                     />
                 </div>
 
-                <div className="flex items-center gap-3 w-full sm:w-auto">
+                <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
                     <select
                         value={statusFilter}
-                        onChange={e => setStatusFilter(e.target.value)}
-                        className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-sky-500"
+                        onChange={e => { setStatusFilter(e.target.value); setPage(1); }}
+                        className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 text-xs font-semibold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-sky-500"
                     >
-                        <option value="">All Statuses</option>
+                        <option value="">All Grading Status</option>
                         <option value="evaluated">Evaluated</option>
-                        <option value="submitted">Pending</option>
+                        <option value="submitted">Pending Grading</option>
                     </select>
+
+                    <select
+                        value={verificationFilter}
+                        onChange={e => { setVerificationFilter(e.target.value); setPage(1); }}
+                        className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 text-xs font-semibold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-sky-500"
+                    >
+                        <option value="">All Verification</option>
+                        <option value="verified">Verified ✓</option>
+                        <option value="pending">Pending Verification</option>
+                        <option value="flagged">Flagged ⚠️</option>
+                        <option value="disqualified">Disqualified ✗</option>
+                    </select>
+
+                    <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-orange-200 dark:border-orange-900 bg-orange-50/70 dark:bg-orange-950/30 text-xs font-bold text-orange-700 dark:text-orange-300 cursor-pointer">
+                        <input
+                            type="checkbox"
+                            checked={flaggedOnly}
+                            onChange={e => { setFlaggedOnly(e.target.checked); setPage(1); }}
+                            className="w-3.5 h-3.5 accent-orange-600 rounded"
+                        />
+                        <span>Suspicious Only</span>
+                    </label>
                 </div>
             </div>
 
@@ -404,7 +496,7 @@ export const ExamSubmissionsPage: React.FC = () => {
                                     <th className="px-6 py-4">Correct / Wrong / Skipped</th>
                                     <th className="px-4 py-4">Advanced ✓</th>
                                     <th className="px-4 py-4">Time Taken</th>
-                                    <th className="px-6 py-4">Status</th>
+                                    <th className="px-4 py-4">Integrity &amp; Verification</th>
                                     <th className="px-6 py-4 text-right">Action</th>
                                 </tr>
                             </thead>
@@ -413,25 +505,33 @@ export const ExamSubmissionsPage: React.FC = () => {
                                     <tr key={sub.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/40 transition-colors">
                                         <td className="px-6 py-4">
                                             <div className="flex items-center gap-1.5">
-                                                {sub.merit_position === 1 && (
-                                                    <span className="w-7 h-7 rounded-full bg-amber-100 dark:bg-amber-950/80 text-amber-600 flex items-center justify-center font-bold text-xs shadow-sm">
-                                                        🥇 1
+                                                {sub.verification_status === 'disqualified' ? (
+                                                    <span className="px-2 py-1 rounded-full bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300 font-bold text-[10px]">
+                                                        DQ
                                                     </span>
-                                                )}
-                                                {sub.merit_position === 2 && (
-                                                    <span className="w-7 h-7 rounded-full bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 flex items-center justify-center font-bold text-xs shadow-sm">
-                                                        🥈 2
-                                                    </span>
-                                                )}
-                                                {sub.merit_position === 3 && (
-                                                    <span className="w-7 h-7 rounded-full bg-amber-50 dark:bg-amber-950/40 text-amber-700 flex items-center justify-center font-bold text-xs shadow-sm">
-                                                        🥉 3
-                                                    </span>
-                                                )}
-                                                {sub.merit_position && sub.merit_position > 3 && (
-                                                    <span className="w-7 h-7 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center font-semibold text-xs">
-                                                        #{sub.merit_position}
-                                                    </span>
+                                                ) : (
+                                                    <>
+                                                        {sub.merit_position === 1 && (
+                                                            <span className="w-7 h-7 rounded-full bg-amber-100 dark:bg-amber-950/80 text-amber-600 flex items-center justify-center font-bold text-xs shadow-sm">
+                                                                🥇 1
+                                                            </span>
+                                                        )}
+                                                        {sub.merit_position === 2 && (
+                                                            <span className="w-7 h-7 rounded-full bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 flex items-center justify-center font-bold text-xs shadow-sm">
+                                                                🥈 2
+                                                            </span>
+                                                        )}
+                                                        {sub.merit_position === 3 && (
+                                                            <span className="w-7 h-7 rounded-full bg-amber-50 dark:bg-amber-950/40 text-amber-700 flex items-center justify-center font-bold text-xs shadow-sm">
+                                                                🥉 3
+                                                            </span>
+                                                        )}
+                                                        {sub.merit_position && sub.merit_position > 3 && (
+                                                            <span className="w-7 h-7 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center font-semibold text-xs">
+                                                                #{sub.merit_position}
+                                                            </span>
+                                                        )}
+                                                    </>
                                                 )}
                                             </div>
                                         </td>
@@ -481,18 +581,44 @@ export const ExamSubmissionsPage: React.FC = () => {
                                                 <span>{formatDuration(sub.completion_time_seconds)}</span>
                                             </span>
                                         </td>
-                                        <td className="px-6 py-4">
-                                            {sub.status === 'evaluated' ? (
-                                                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
-                                                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
-                                                    <span>Evaluated</span>
-                                                </span>
-                                            ) : (
-                                                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-50 dark:bg-amber-950 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
-                                                    <Clock className="w-3.5 h-3.5 text-amber-500" />
-                                                    <span>Pending Review</span>
-                                                </span>
-                                            )}
+                                        <td className="px-4 py-4 space-y-1">
+                                            <div className="flex flex-wrap items-center gap-1">
+                                                {sub.verification_status === 'verified' ? (
+                                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                                                        <ShieldCheck className="w-3 h-3" />
+                                                        <span>Verified</span>
+                                                    </span>
+                                                ) : sub.verification_status === 'disqualified' ? (
+                                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-50 dark:bg-rose-950 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800">
+                                                        <Ban className="w-3 h-3" />
+                                                        <span>Disqualified</span>
+                                                    </span>
+                                                ) : sub.verification_status === 'flagged' ? (
+                                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-orange-50 dark:bg-orange-950 text-orange-700 dark:text-orange-300 border border-orange-200 dark:border-orange-800">
+                                                        <ShieldAlert className="w-3 h-3" />
+                                                        <span>Flagged</span>
+                                                    </span>
+                                                ) : (
+                                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-50 dark:bg-amber-950 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
+                                                        <Clock className="w-3 h-3" />
+                                                        <span>Pending Verify</span>
+                                                    </span>
+                                                )}
+
+                                                {sub.is_flagged_suspicious && (
+                                                    <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-700" title="Suspicious Activity Detected">
+                                                        ⚠️ {sub.suspicious_events_count ?? 0} alerts
+                                                    </span>
+                                                )}
+                                            </div>
+                                            <div className="text-[10px] text-slate-400 flex items-center gap-2">
+                                                {(sub.tab_switch_count ?? 0) > 0 && (
+                                                    <span className="text-amber-600 font-bold">Tabs: {sub.tab_switch_count}</span>
+                                                )}
+                                                {sub.auto_submitted && (
+                                                    <span className="text-sky-600 font-semibold">Auto-Submitted</span>
+                                                )}
+                                            </div>
                                         </td>
                                         <td className="px-6 py-4 text-right">
                                             <button
@@ -543,6 +669,105 @@ export const ExamSubmissionsPage: React.FC = () => {
                                 <p className="text-sm">Loading submission papers...</p>
                             </div>
                         ) : (
+                            <div className="space-y-6">
+                                {/* Admin Result Verification & Suspicious Activity Proctoring Panel */}
+                                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                                    {/* Result Verification Controls */}
+                                    <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 space-y-3">
+                                        <div className="flex items-center justify-between">
+                                            <h4 className="text-xs font-black uppercase tracking-wider text-slate-800 dark:text-white flex items-center gap-1.5">
+                                                <ShieldCheck className="w-4 h-4 text-emerald-600" />
+                                                <span>Admin Result Verification</span>
+                                            </h4>
+                                            <span className="text-[11px] font-bold uppercase px-2 py-0.5 rounded-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300">
+                                                {selectedSubmission?.verification_status || 'pending'}
+                                            </span>
+                                        </div>
+
+                                        <textarea
+                                            rows={2}
+                                            value={verificationNotes}
+                                            onChange={e => setVerificationNotes(e.target.value)}
+                                            placeholder="Verification notes / reason for flagging or disqualification (optional)..."
+                                            className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-sky-500"
+                                        />
+
+                                        <div className="flex flex-wrap items-center gap-2">
+                                            <button
+                                                type="button"
+                                                disabled={verifying}
+                                                onClick={() => handleVerifySubmission('verified')}
+                                                className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                                            >
+                                                <ShieldCheck className="w-3.5 h-3.5" />
+                                                <span>Verify &amp; Approve</span>
+                                            </button>
+                                            <button
+                                                type="button"
+                                                disabled={verifying}
+                                                onClick={() => handleVerifySubmission('flagged')}
+                                                className="px-3 py-1.5 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-800 text-xs font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                                            >
+                                                <ShieldAlert className="w-3.5 h-3.5" />
+                                                <span>Flag Review</span>
+                                            </button>
+                                            <button
+                                                type="button"
+                                                disabled={verifying}
+                                                onClick={() => handleVerifySubmission('disqualified')}
+                                                className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                                            >
+                                                <Ban className="w-3.5 h-3.5" />
+                                                <span>Disqualify</span>
+                                            </button>
+                                        </div>
+                                    </div>
+
+                                    {/* Suspicious Activity & Proctoring Log */}
+                                    <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 space-y-2.5">
+                                        <div className="flex items-center justify-between">
+                                            <h4 className="text-xs font-black uppercase tracking-wider text-slate-800 dark:text-white flex items-center gap-1.5">
+                                                <Activity className="w-4 h-4 text-orange-500" />
+                                                <span>Suspicious Activity Log ({selectedSubmission?.activity_logs?.length ?? 0})</span>
+                                            </h4>
+                                            <span className="text-[11px] font-bold text-slate-500">
+                                                Tab Switches: <strong className="text-amber-600">{selectedSubmission?.tab_switch_count ?? 0}</strong>
+                                            </span>
+                                        </div>
+
+                                        {(!selectedSubmission?.activity_logs || selectedSubmission.activity_logs.length === 0) ? (
+                                            <div className="p-3 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900 text-xs text-emerald-700 dark:text-emerald-300 font-semibold">
+                                                ✓ কোনো সন্দেহজনক কার্যকলাপ পাওয়া যায়নি (Clean Attempt)।
+                                            </div>
+                                        ) : (
+                                            <div className="max-h-36 overflow-y-auto space-y-1.5 pr-1">
+                                                {selectedSubmission.activity_logs.map((log) => (
+                                                    <div
+                                                        key={log.id}
+                                                        className="p-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2 text-[11px]"
+                                                    >
+                                                        <div>
+                                                            <span className={`inline-block px-1.5 py-0.5 rounded font-bold uppercase text-[10px] mr-1.5 ${
+                                                                log.severity === 'critical' ? 'bg-rose-100 text-rose-700' :
+                                                                log.severity === 'high' ? 'bg-orange-100 text-orange-700' :
+                                                                log.severity === 'medium' ? 'bg-amber-100 text-amber-700' :
+                                                                'bg-slate-100 text-slate-600'
+                                                            }`}>
+                                                                {log.severity}
+                                                            </span>
+                                                            <span className="font-bold text-slate-800 dark:text-slate-200">{log.event_type.replace(/_/g, ' ')}</span>
+                                                            {log.ip_address && <span className="text-slate-400 ml-1.5 font-mono">({log.ip_address})</span>}
+                                                        </div>
+                                                        <span className="text-[10px] text-slate-400 shrink-0 font-mono">
+                                                            {new Date(log.occurred_at).toLocaleTimeString()}
+                                                        </span>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        )}
+                                    </div>
+                                </div>
+
                             <form onSubmit={handleGradeSubmit} className="space-y-6">
                                 {/* Questions & Answers Evaluation List */}
                                 <div className="space-y-5">
@@ -823,6 +1048,7 @@ export const ExamSubmissionsPage: React.FC = () => {
                                     </button>
                                 </div>
                             </form>
+                            </div>
                         )}
                     </div>
                 </div>

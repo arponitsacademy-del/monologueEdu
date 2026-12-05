@@ -14,12 +14,21 @@ class ExamSubmission extends Model
     public const STATUS_SUBMITTED = 'submitted';
     public const STATUS_EVALUATED = 'evaluated';
 
+    public const VERIFICATION_PENDING = 'pending';
+    public const VERIFICATION_VERIFIED = 'verified';
+    public const VERIFICATION_FLAGGED = 'flagged';
+    public const VERIFICATION_DISQUALIFIED = 'disqualified';
+
     protected $fillable = [
         'exam_id',
         'user_id',
         'started_at',
+        'expires_at',
         'submitted_at',
         'completion_time_seconds',
+        'question_order',
+        'option_orders',
+        'draft_answers',
         'total_marks',
         'obtained_marks',
         'total_questions',
@@ -30,6 +39,18 @@ class ExamSubmission extends Model
         'total_wrong',
         'negative_marks_deducted',
         'status',
+        'auto_submitted',
+        'auto_submit_reason',
+        'exam_session_token',
+        'start_ip',
+        'start_user_agent',
+        'tab_switch_count',
+        'suspicious_events_count',
+        'is_flagged_suspicious',
+        'verification_status',
+        'verified_by',
+        'verified_at',
+        'verification_notes',
         'evaluated_by',
         'evaluation_notes',
         'evaluated_at',
@@ -37,9 +58,14 @@ class ExamSubmission extends Model
 
     protected $casts = [
         'started_at' => 'datetime',
+        'expires_at' => 'datetime',
         'submitted_at' => 'datetime',
         'evaluated_at' => 'datetime',
+        'verified_at' => 'datetime',
         'completion_time_seconds' => 'integer',
+        'question_order' => 'array',
+        'option_orders' => 'array',
+        'draft_answers' => 'array',
         'total_marks' => 'float',
         'obtained_marks' => 'float',
         'total_questions' => 'integer',
@@ -49,6 +75,10 @@ class ExamSubmission extends Model
         'advanced_correct_count' => 'integer',
         'total_wrong' => 'integer',
         'negative_marks_deducted' => 'float',
+        'auto_submitted' => 'boolean',
+        'tab_switch_count' => 'integer',
+        'suspicious_events_count' => 'integer',
+        'is_flagged_suspicious' => 'boolean',
     ];
 
     public function exam(): BelongsTo
@@ -66,9 +96,19 @@ class ExamSubmission extends Model
         return $this->belongsTo(User::class, 'evaluated_by');
     }
 
+    public function verifier(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'verified_by');
+    }
+
     public function answers(): HasMany
     {
         return $this->hasMany(ExamSubmissionAnswer::class, 'submission_id');
+    }
+
+    public function activityLogs(): HasMany
+    {
+        return $this->hasMany(ExamActivityLog::class, 'submission_id')->orderByDesc('occurred_at');
     }
 
     /**
@@ -93,6 +133,34 @@ class ExamSubmission extends Model
     }
 
     /**
+     * Remaining seconds computed strictly from server clock and expires_at.
+     */
+    public function getServerRemainingSeconds(): int
+    {
+        if ($this->expires_at) {
+            return max(0, (int) now()->diffInSeconds($this->expires_at, false));
+        }
+
+        if ($this->started_at && $this->exam) {
+            $deadline = $this->started_at->copy()->addMinutes(max(1, (int) $this->exam->duration_minutes));
+            if ($this->exam->isLiveExam() && $this->exam->end_time && $this->exam->end_time->lt($deadline)) {
+                $deadline = $this->exam->end_time->copy();
+            }
+            return max(0, (int) now()->diffInSeconds($deadline, false));
+        }
+
+        return 0;
+    }
+
+    public function isServerTimeExpired(int $graceSeconds = 0): bool
+    {
+        if (! $this->expires_at) {
+            return false;
+        }
+        return now()->gt($this->expires_at->copy()->addSeconds($graceSeconds));
+    }
+
+    /**
      * Effective completion time in seconds (falls back to started_at -> submitted_at difference).
      */
     public function getEffectiveCompletionTimeSeconds(): ?int
@@ -110,14 +178,19 @@ class ExamSubmission extends Model
 
     /**
      * Build a complete [submission_id => rank] map for an exam following the 4-step Merit Ranking Policy.
-     * Ensures accurate global merit positions even when search/status filters are applied in admin view.
+     * Automatically excludes disqualified submissions.
      */
     public static function getMeritRankMap(int $examId): array
     {
         ExamQuestion::ensureMeritSchema();
+        ExamActivityLog::ensureAntiCheatingSchema();
 
         $orderedIds = static::where('exam_id', $examId)
             ->whereIn('status', [self::STATUS_SUBMITTED, self::STATUS_EVALUATED])
+            ->where(function ($q) {
+                $q->whereNull('verification_status')
+                  ->orWhere('verification_status', '!=', self::VERIFICATION_DISQUALIFIED);
+            })
             ->orderByMerit()
             ->pluck('id');
 
@@ -130,12 +203,17 @@ class ExamSubmission extends Model
     }
 
     /**
-     * Calculate student's merit position among all submitted/evaluated submissions for this exam
-     * strictly using the 4-step Merit Ranking Policy.
+     * Calculate student's merit position among all eligible submitted/evaluated submissions.
+     * Returns 0 if disqualified.
      */
     public function getMeritPosition(): int
     {
         ExamQuestion::ensureMeritSchema();
+        ExamActivityLog::ensureAntiCheatingSchema();
+
+        if ($this->verification_status === self::VERIFICATION_DISQUALIFIED) {
+            return 0;
+        }
 
         $rankMap = static::getMeritRankMap((int) $this->exam_id);
         if (isset($rankMap[(int) $this->id])) {

@@ -12,3 +12,8 @@ Artisan::command('inspire', function () {
 Schedule::command('backup:run-scheduled')
     ->everyFiveMinutes()
     ->withoutOverlapping();
+
+// Server-side Auto Submission for expired online exams
+Schedule::command('exams:auto-submit-expired')
+    ->everyMinute()
+    ->withoutOverlapping();

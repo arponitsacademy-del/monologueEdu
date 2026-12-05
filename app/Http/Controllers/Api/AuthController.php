@@ -71,14 +71,53 @@ class AuthController extends Controller
         } catch (\Throwable $e) {
         }
 
-        // Enforce max 2 simultaneous active devices:
+        // Check if user currently has an active in-progress exam enforcing single-device restriction
+        $activeRestrictedSubmissions = collect();
+        try {
+            \App\Models\ExamActivityLog::ensureAntiCheatingSchema();
+            $activeRestrictedSubmissions = \App\Models\ExamSubmission::where('user_id', $user->id)
+                ->where('status', \App\Models\ExamSubmission::STATUS_IN_PROGRESS)
+                ->whereHas('exam', fn ($q) => $q->where('enforce_single_device', true))
+                ->get();
+        } catch (\Throwable $e) {
+            $activeRestrictedSubmissions = collect();
+        }
+
         // Retrieve existing active tokens ordered from newest to oldest
         $existingTokens = $user->tokens()
             ->orderByRaw('COALESCE(last_used_at, created_at) DESC')
             ->get();
 
-        // If user already has 2 or more devices, revoke the oldest ones so that adding this new token keeps total <= 2
-        if ($existingTokens->count() >= 2) {
+        if ($activeRestrictedSubmissions->isNotEmpty() && $existingTokens->isNotEmpty()) {
+            // Multiple device login detected during an active exam!
+            foreach ($activeRestrictedSubmissions as $activeSub) {
+                \App\Models\ExamActivityLog::create([
+                    'exam_id' => $activeSub->exam_id,
+                    'submission_id' => $activeSub->id,
+                    'user_id' => $user->id,
+                    'event_type' => 'multiple_device_detected',
+                    'severity' => \App\Models\ExamActivityLog::SEVERITY_CRITICAL,
+                    'details' => [
+                        'reason' => 'New device login detected while exam is in progress',
+                        'new_device' => self::parseDeviceName($request->userAgent()),
+                        'start_ip' => $activeSub->start_ip,
+                        'new_ip' => $request->ip(),
+                    ],
+                    'ip_address' => $request->ip(),
+                    'user_agent' => substr($request->userAgent() ?: '', 0, 500),
+                    'occurred_at' => now(),
+                ]);
+
+                $activeSub->increment('suspicious_events_count');
+                $activeSub->update(['is_flagged_suspicious' => true]);
+            }
+
+            // Strictly enforce single active device during exam: revoke ALL existing tokens
+            foreach ($existingTokens as $oldToken) {
+                $oldToken->delete();
+            }
+        } elseif ($existingTokens->count() >= 2) {
+            // Normal usage: enforce max 2 simultaneous active devices
             $tokensToDelete = $existingTokens->slice(1);
             foreach ($tokensToDelete as $oldToken) {
                 $oldToken->delete();
@@ -173,6 +212,7 @@ class AuthController extends Controller
                 'id' => $user->id,
                 'name' => $user->name,
                 'phone' => $user->phone,
+                'phone_verified_at' => $user->phone_verified_at,
                 'registration_number' => $user->registration_number,
                 'email' => $user->email,
                 'role' => $user->role,
@@ -259,6 +299,7 @@ class AuthController extends Controller
                 'id' => $user->id,
                 'name' => $user->name,
                 'phone' => $user->phone,
+                'phone_verified_at' => $user->phone_verified_at,
                 'registration_number' => $user->registration_number,
                 'email' => $user->email,
                 'role' => $user->role,
@@ -276,6 +317,7 @@ class AuthController extends Controller
                 'id' => $user->id,
                 'name' => $user->name,
                 'phone' => $user->phone,
+                'phone_verified_at' => $user->phone_verified_at,
                 'registration_number' => $user->registration_number,
                 'email' => $user->email,
                 'role' => $user->role,
@@ -447,6 +489,7 @@ class AuthController extends Controller
                 'id' => $user->id,
                 'name' => $user->name,
                 'phone' => $user->phone,
+                'phone_verified_at' => $user->phone_verified_at,
                 'registration_number' => $user->registration_number,
                 'email' => $user->email,
                 'role' => $user->role,
@@ -541,6 +584,7 @@ class AuthController extends Controller
                 'id' => $user->id,
                 'name' => $user->name,
                 'phone' => $user->phone,
+                'phone_verified_at' => $user->phone_verified_at,
                 'registration_number' => $user->registration_number,
                 'email' => $user->email,
                 'role' => $user->role,

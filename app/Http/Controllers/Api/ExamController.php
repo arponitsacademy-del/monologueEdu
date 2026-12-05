@@ -142,6 +142,7 @@ class ExamController extends Controller
     public function store(Request $request): JsonResponse
     {
         $this->ensureExamTypeColumn();
+        \App\Models\ExamActivityLog::ensureAntiCheatingSchema();
         $user = $request->user();
 
         $validated = $request->validate([
@@ -159,6 +160,14 @@ class ExamController extends Controller
             'status' => ['nullable', 'in:draft,published,archived'],
             'start_time' => ['nullable', 'date'],
             'end_time' => ['nullable', 'date', 'after_or_equal:start_time'],
+            'one_attempt_only' => ['nullable', 'boolean'],
+            'require_phone_verification' => ['nullable', 'boolean'],
+            'randomize_questions' => ['nullable', 'boolean'],
+            'randomize_options' => ['nullable', 'boolean'],
+            'enforce_single_device' => ['nullable', 'boolean'],
+            'detect_tab_switching' => ['nullable', 'boolean'],
+            'max_tab_switches' => ['nullable', 'integer', 'min:0', 'max:50'],
+            'require_admin_verification' => ['nullable', 'boolean'],
         ]);
 
         $courseIds = $validated['course_ids'] ?? [];
@@ -173,6 +182,14 @@ class ExamController extends Controller
         $validated['has_negative_marking'] = (bool) ($validated['has_negative_marking'] ?? false);
         $validated['negative_marks'] = $validated['has_negative_marking'] ? ($validated['negative_marks'] ?? 0) : 0;
         $validated['total_marks'] = $validated['total_marks'] ?? 0;
+        $validated['one_attempt_only'] = array_key_exists('one_attempt_only', $validated) ? (bool) $validated['one_attempt_only'] : true;
+        $validated['require_phone_verification'] = (bool) ($validated['require_phone_verification'] ?? false);
+        $validated['randomize_questions'] = array_key_exists('randomize_questions', $validated) ? (bool) $validated['randomize_questions'] : true;
+        $validated['randomize_options'] = array_key_exists('randomize_options', $validated) ? (bool) $validated['randomize_options'] : true;
+        $validated['enforce_single_device'] = array_key_exists('enforce_single_device', $validated) ? (bool) $validated['enforce_single_device'] : true;
+        $validated['detect_tab_switching'] = array_key_exists('detect_tab_switching', $validated) ? (bool) $validated['detect_tab_switching'] : true;
+        $validated['max_tab_switches'] = isset($validated['max_tab_switches']) ? (int) $validated['max_tab_switches'] : 3;
+        $validated['require_admin_verification'] = (bool) ($validated['require_admin_verification'] ?? false);
 
         $exam = Exam::create($validated);
         if (!empty($courseIds)) {
@@ -207,6 +224,7 @@ class ExamController extends Controller
         $user = $request->user();
         $this->authorizeExam($user, $exam);
         $this->ensureExamTypeColumn();
+        \App\Models\ExamActivityLog::ensureAntiCheatingSchema();
 
         $validated = $request->validate([
             'title' => ['required', 'string', 'max:255'],
@@ -223,6 +241,14 @@ class ExamController extends Controller
             'status' => ['nullable', 'in:draft,published,archived'],
             'start_time' => ['nullable', 'date'],
             'end_time' => ['nullable', 'date', 'after_or_equal:start_time'],
+            'one_attempt_only' => ['nullable', 'boolean'],
+            'require_phone_verification' => ['nullable', 'boolean'],
+            'randomize_questions' => ['nullable', 'boolean'],
+            'randomize_options' => ['nullable', 'boolean'],
+            'enforce_single_device' => ['nullable', 'boolean'],
+            'detect_tab_switching' => ['nullable', 'boolean'],
+            'max_tab_switches' => ['nullable', 'integer', 'min:0', 'max:50'],
+            'require_admin_verification' => ['nullable', 'boolean'],
         ]);
 
         if (isset($validated['course_ids'])) {
