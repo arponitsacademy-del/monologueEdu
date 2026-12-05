@@ -11,8 +11,10 @@ use App\Models\LiveClass;
 use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Schema;
+use Laravel\Sanctum\PersonalAccessToken;
 
 class RoutineController extends Controller
 {
@@ -171,9 +173,17 @@ class RoutineController extends Controller
                 $end = $cr->end_time;
 
                 $timeInfo = $this->formatBengaliTimeParts($start);
-                
+
                 // Determine styling and labels based on type
                 $typeConfig = $this->getTypeConfig($cr->type, $cr->subject, $cr->title, $cr->course?->title);
+
+                $isUpcoming = $start ? $start->isFuture() : false;
+                $isScheduleGated = in_array($cr->type, [CourseRoutine::TYPE_MATERIAL, CourseRoutine::TYPE_CLASS_UPLOAD], true);
+                $isLocked = $isScheduleGated && $isUpcoming;
+
+                $lockedText = $cr->type === CourseRoutine::TYPE_MATERIAL
+                    ? 'নির্ধারিত সময়ে আনলক হবে'
+                    : 'নির্ধারিত সময়ে প্রকাশ হবে';
 
                 $events[] = [
                     'id' => $cr->id,
@@ -183,20 +193,26 @@ class RoutineController extends Controller
                     'description' => $cr->description,
                     'start_time' => $start ? $start->toISOString() : null,
                     'end_time' => $end ? $end->toISOString() : null,
+                    'available_at' => $start ? $start->toISOString() : null,
                     'date' => $start ? $start->format('Y-m-d') : null,
                     'time_time' => $timeInfo['time'],
                     'time_period' => $timeInfo['period'],
                     'time_display' => $timeInfo['full'],
+                    'unlock_time_display' => $timeInfo['full'],
                     'subject' => $cr->subject ?: $typeConfig['default_subject'],
                     'subject_theme' => $typeConfig['theme'],
                     'course_id' => $cr->course_id,
                     'course_title' => $cr->course?->title ?? 'কোর্স',
                     'instructor_name' => $cr->course?->instructor?->name ?? 'শিক্ষক',
                     'is_live' => false,
-                    'is_upcoming' => $start ? $start->isFuture() : false,
+                    'is_upcoming' => $isUpcoming,
                     'is_completed' => $start ? $start->isPast() : false,
-                    'action_url' => $cr->link_url ?: "/student/courses/{$cr->course_id}",
-                    'action_text' => $cr->action_text ?: $typeConfig['default_action'],
+                    'is_locked' => $isLocked,
+                    'action_url' => $isLocked ? null : ($cr->link_url ?: "/student/courses/{$cr->course_id}"),
+                    'access_url' => (! $isLocked && $isScheduleGated && ! empty($cr->link_url))
+                        ? "/api/student/routine/{$cr->id}/access"
+                        : null,
+                    'action_text' => $isLocked ? $lockedText : ($cr->action_text ?: $typeConfig['default_action']),
                     'meta' => $cr->meta,
                     'status' => $cr->status,
                 ];
@@ -217,7 +233,68 @@ class RoutineController extends Controller
             'enrolled_courses' => $enrolledCourses,
             'selected_course_id' => $selectedCourseId ?: 'all',
             'server_today' => now()->format('Y-m-d'),
+            'server_now' => now()->toISOString(),
         ]);
+    }
+
+    /**
+     * Protected download/redirect gate for scheduled routine materials and class uploads.
+     * Prevents students from accessing or downloading study materials before start_time.
+     */
+    public function accessRoutineMaterial(Request $request, CourseRoutine $routine): JsonResponse|RedirectResponse
+    {
+        CourseRoutine::ensureTableExists();
+
+        $user = auth('sanctum')->user() ?? auth()->user();
+        if (! $user && $request->filled('token')) {
+            $personalToken = PersonalAccessToken::findToken((string) $request->query('token'));
+            if ($personalToken && $personalToken->tokenable) {
+                $user = $personalToken->tokenable;
+            }
+        }
+
+        if (! $user) {
+            return response()->json([
+                'message' => 'এই স্টাডি ম্যাটেরিয়ালটি অ্যাক্সেস করতে অনুগ্রহ করে লগইন করুন।',
+            ], 401);
+        }
+
+        $course = $routine->course;
+        $isAdminOrTeacher = $user->isAdmin()
+            || ($user->isTeacher() && $course && $course->isAssignedTeacher($user->id));
+
+        if (! $isAdminOrTeacher && ! $user->isEnrolledIn($routine->course_id)) {
+            return response()->json([
+                'message' => 'এই স্টাডি ম্যাটেরিয়ালটি ডাউনলোড করার জন্য আপনাকে কোর্সে এনরোল থাকতে হবে।',
+            ], 403);
+        }
+
+        $isScheduleGated = in_array($routine->type, [CourseRoutine::TYPE_MATERIAL, CourseRoutine::TYPE_CLASS_UPLOAD], true);
+        if ($isScheduleGated && $routine->start_time && $routine->start_time->isFuture()) {
+            if (! ($isAdminOrTeacher && $request->boolean('preview'))) {
+                return response()->json([
+                    'message' => 'এই স্টাডি ম্যাটেরিয়ালটি নির্ধারিত সময়ের আগে ডাউনলোড করা যাবে না।',
+                    'is_locked' => true,
+                    'available_at' => $routine->start_time->toISOString(),
+                ], 403);
+            }
+        }
+
+        $targetUrl = trim((string) ($routine->link_url ?: "/student/courses/{$routine->course_id}"));
+
+        // Preserve auth token if redirecting to a protected internal attachment download route
+        if ($request->filled('token')
+            && str_contains($targetUrl, '/api/learning/attachments/')
+            && ! str_contains($targetUrl, 'token=')) {
+            $separator = str_contains($targetUrl, '?') ? '&' : '?';
+            $targetUrl .= $separator.'token='.urlencode((string) $request->query('token'));
+        }
+
+        if (str_starts_with($targetUrl, 'http://') || str_starts_with($targetUrl, 'https://')) {
+            return redirect()->away($targetUrl);
+        }
+
+        return redirect($targetUrl);
     }
 
     /**
@@ -367,6 +444,8 @@ class RoutineController extends Controller
             'meta' => 'nullable|array',
         ]);
 
+        $validated['start_time'] = $this->parseScheduleDateTime($validated['start_time']);
+        $validated['end_time'] = $this->parseScheduleDateTime($validated['end_time'] ?? null);
         $validated['course_id'] = $course->id;
         $validated['created_by'] = $user->id;
         if (empty($validated['status'])) {
@@ -410,6 +489,9 @@ class RoutineController extends Controller
             'meta' => 'nullable|array',
         ]);
 
+        $validated['start_time'] = $this->parseScheduleDateTime($validated['start_time']);
+        $validated['end_time'] = $this->parseScheduleDateTime($validated['end_time'] ?? null);
+
         $routine->update($validated);
 
         return response()->json([
@@ -437,6 +519,20 @@ class RoutineController extends Controller
         return response()->json([
             'message' => 'রুটিন সূচী সফলভাবে মুছে ফেলা হয়েছে।',
         ]);
+    }
+
+    /**
+     * Parse schedule date/time consistently in the application timezone.
+     */
+    protected function parseScheduleDateTime(?string $value): ?Carbon
+    {
+        if (! $value) {
+            return null;
+        }
+
+        $tz = config('app.timezone', 'Asia/Dhaka');
+
+        return Carbon::parse($value, $tz)->setTimezone($tz);
     }
 
     /**

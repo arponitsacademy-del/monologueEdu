@@ -737,6 +737,7 @@ export const AdminCourseBuilderPage: React.FC = () => {
     const [materialTab, setMaterialTab] = useState<'upload' | 'link'>('upload');
     const [materialLinkTitle, setMaterialLinkTitle] = useState('');
     const [materialLinkUrl, setMaterialLinkUrl] = useState('');
+    const [materialAvailableAt, setMaterialAvailableAt] = useState('');
     const [submittingLink, setSubmittingLink] = useState(false);
 
     const openMaterialModal = (lesson: Lesson) => {
@@ -744,6 +745,7 @@ export const AdminCourseBuilderPage: React.FC = () => {
         setMaterialTab('upload');
         setMaterialLinkTitle('');
         setMaterialLinkUrl('');
+        setMaterialAvailableAt('');
         setMaterialModalOpen(true);
     };
 
@@ -760,14 +762,27 @@ export const AdminCourseBuilderPage: React.FC = () => {
             await apiClient.post(`/builder/lessons/${materialLesson.id}/attachments/link`, {
                 title: materialLinkTitle.trim(),
                 url: materialLinkUrl.trim(),
+                available_at: materialAvailableAt || null,
             });
             setMaterialLinkTitle('');
             setMaterialLinkUrl('');
+            setMaterialAvailableAt('');
             await fetchCurriculum();
         } catch (err: any) {
             alert(err.response?.data?.message || 'লিংক যুক্ত করতে সমস্যা হয়েছে।');
         } finally {
             setSubmittingLink(false);
+        }
+    };
+
+    const handleClearAttachmentSchedule = async (attachmentId: number) => {
+        try {
+            await apiClient.patch(`/builder/attachments/${attachmentId}/schedule`, {
+                available_at: null,
+            });
+            await fetchCurriculum();
+        } catch (err: any) {
+            alert(err.response?.data?.message || 'সিডিউল পরিবর্তন করতে সমস্যা হয়েছে।');
         }
     };
 
@@ -786,12 +801,16 @@ export const AdminCourseBuilderPage: React.FC = () => {
 
         const formData = new FormData();
         formData.append('file', file);
+        if (materialAvailableAt) {
+            formData.append('available_at', materialAvailableAt);
+        }
 
         setUploadingAttachment(true);
         try {
             await apiClient.post(`/builder/lessons/${lessonId}/attachments`, formData, {
                 headers: { 'Content-Type': 'multipart/form-data' },
             });
+            setMaterialAvailableAt('');
             fetchCurriculum();
             // Reset the file input value so same file can be selected again if needed
             e.target.value = '';
@@ -2376,6 +2395,12 @@ export const AdminCourseBuilderPage: React.FC = () => {
                         </div>
                     </div>
 
+                    {(routineItemType === 'material' || routineItemType === 'class_upload') && (
+                        <div className="px-3.5 py-2.5 rounded-xl bg-amber-50 border border-amber-200/80 text-[11px] font-medium text-amber-900">
+                            🔒 নির্ধারিত শুরুর সময়ের আগে শিক্ষার্থীরা এই {routineItemType === 'material' ? 'স্টাডি ম্যাটেরিয়ালটি ডাউনলোড' : 'ক্লাসটি ওপেন'} করতে পারবে না। সময় হলে এটি স্বয়ংক্রিয়ভাবে আনলক হবে।
+                        </div>
+                    )}
+
                     {/* Book / Parcel specific fields */}
                     {routineItemType === 'book_parcel' && (
                         <div className="p-4 rounded-2xl bg-orange-50/70 border border-orange-200/80 space-y-3">
@@ -3226,6 +3251,22 @@ export const AdminCourseBuilderPage: React.FC = () => {
                             </button>
                         </div>
 
+                        {/* Optional Release Schedule for Study Material */}
+                        <div className="p-3 rounded-xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200/70 dark:border-amber-900/50 space-y-1.5">
+                            <label className="block text-xs font-bold text-amber-900 dark:text-amber-300">
+                                প্রকাশের নির্ধারিত সময় / Schedule Release (ঐচ্ছিক)
+                            </label>
+                            <input
+                                type="datetime-local"
+                                value={materialAvailableAt}
+                                onChange={(e) => setMaterialAvailableAt(e.target.value)}
+                                className="w-full px-3 py-2 rounded-lg border border-amber-200 dark:border-amber-800 bg-white dark:bg-slate-800 text-xs font-medium text-slate-800 dark:text-white focus:border-amber-500 focus:outline-hidden"
+                            />
+                            <p className="text-[11px] text-amber-800/80 dark:text-amber-300/80">
+                                সময় সেট করলে নির্ধারিত সময়ের আগে শিক্ষার্থীরা এই স্টাডি ম্যাটেরিয়ালটি ডাউনলোড করতে পারবে না। ফাঁকা রাখলে সাথে সাথেই ডাউনলোড করা যাবে।
+                            </p>
+                        </div>
+
                         {/* TAB 1: FILE UPLOAD */}
                         {materialTab === 'upload' && (
                             <div className="space-y-4">
@@ -3354,6 +3395,25 @@ export const AdminCourseBuilderPage: React.FC = () => {
                                                                 <span>{att.file_type?.toUpperCase()} • {att.formatted_size || `${Math.round((att.file_size || 0) / 1024)} KB`}</span>
                                                             )}
                                                         </div>
+                                                        {att.available_at && (
+                                                            <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                                                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-100 text-amber-800 text-[10px] font-bold">
+                                                                    🔒 সিডিউল: {new Date(att.available_at).toLocaleString('bn-BD', {
+                                                                        day: 'numeric',
+                                                                        month: 'short',
+                                                                        hour: 'numeric',
+                                                                        minute: '2-digit',
+                                                                    })}
+                                                                </span>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => handleClearAttachmentSchedule(att.id)}
+                                                                    className="text-[10px] font-bold text-slate-500 hover:text-emerald-700 underline cursor-pointer"
+                                                                >
+                                                                    এখনই আনলক করুন
+                                                                </button>
+                                                            </div>
+                                                        )}
                                                     </div>
                                                 </div>
 

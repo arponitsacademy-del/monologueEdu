@@ -19,7 +19,8 @@ import {
     Video,
     FileText,
     ExternalLink,
-    Filter
+    Filter,
+    Lock
 } from 'lucide-react';
 
 interface EnrolledCourse {
@@ -37,10 +38,12 @@ interface RoutineEvent {
     description?: string | null;
     start_time: string | null;
     end_time: string | null;
+    available_at?: string | null;
     date: string | null;
     time_time: string;
     time_period: string;
     time_display: string;
+    unlock_time_display?: string | null;
     subject: string;
     subject_theme: 'amber' | 'blue' | 'rose' | 'emerald' | 'violet' | 'teal' | 'green' | 'indigo' | 'orange';
     course_id?: number | null;
@@ -49,7 +52,9 @@ interface RoutineEvent {
     is_live: boolean;
     is_upcoming: boolean;
     is_completed: boolean;
-    action_url: string;
+    is_locked?: boolean;
+    action_url: string | null;
+    access_url?: string | null;
     action_text?: string | null;
     status: string;
     duration_minutes?: number;
@@ -95,7 +100,10 @@ export const StudentRoutinePage: React.FC = () => {
 
     const [currentMonthDate, setCurrentMonthDate] = useState<Date>(new Date());
     const [reminderSetMap, setReminderSetMap] = useState<{ [key: string]: boolean }>({});
+    const [serverOffsetMs, setServerOffsetMs] = useState<number>(0);
+    const [nowMs, setNowMs] = useState<number>(() => Date.now());
     const dateStripRef = useRef<HTMLDivElement>(null);
+    const autoUnlockedRef = useRef<Set<string>>(new Set());
 
     const todayStr = useMemo(() => {
         const today = new Date();
@@ -108,6 +116,34 @@ export const StudentRoutinePage: React.FC = () => {
     useEffect(() => {
         fetchRoutine();
     }, [selectedCourseId, selectedType]);
+
+    // Tick every 10 seconds to automatically unlock scheduled study materials once release time arrives
+    useEffect(() => {
+        const timer = window.setInterval(() => {
+            setNowMs(Date.now());
+        }, 10000);
+        return () => window.clearInterval(timer);
+    }, []);
+
+    useEffect(() => {
+        const currentServerNow = nowMs + serverOffsetMs;
+        const newlyReady = events.some((evt) => {
+            if (!evt.is_locked) return false;
+            const releaseStr = evt.available_at || evt.start_time;
+            if (!releaseStr) return false;
+            const key = `${evt.type}-${evt.id}-${releaseStr}`;
+            if (autoUnlockedRef.current.has(key)) return false;
+            if (new Date(releaseStr).getTime() <= currentServerNow) {
+                autoUnlockedRef.current.add(key);
+                return true;
+            }
+            return false;
+        });
+
+        if (newlyReady) {
+            fetchRoutine();
+        }
+    }, [nowMs, serverOffsetMs, events]);
 
     const fetchRoutine = async () => {
         try {
@@ -124,6 +160,12 @@ export const StudentRoutinePage: React.FC = () => {
             setEvents(res.data.events || []);
             setDatesWithEvents(res.data.dates_with_events || []);
             setEnrolledCourses(res.data.enrolled_courses || []);
+            if (res.data.server_now) {
+                const parsedServerNow = new Date(res.data.server_now).getTime();
+                if (!Number.isNaN(parsedServerNow)) {
+                    setServerOffsetMs(parsedServerNow - Date.now());
+                }
+            }
         } catch (err) {
             console.error('Failed to load routine events', err);
         } finally {
@@ -536,6 +578,19 @@ export const StudentRoutinePage: React.FC = () => {
                         const isClassUpload = evt.type === 'class_upload';
                         const isMaterial = evt.type === 'material';
                         const isBookParcel = evt.type === 'book_parcel';
+                        const currentServerNow = nowMs + serverOffsetMs;
+                        const releaseTimeMs = evt.available_at || evt.start_time
+                            ? new Date((evt.available_at || evt.start_time) as string).getTime()
+                            : null;
+                        const isScheduledFuture = releaseTimeMs !== null && !Number.isNaN(releaseTimeMs) && releaseTimeMs > currentServerNow;
+                        const isScheduledLocked = Boolean(evt.is_locked) || ((isMaterial || isClassUpload) && (evt.is_upcoming || isScheduledFuture || !evt.action_url));
+                        const authToken = localStorage.getItem('auth_token') || '';
+                        const resolvedActionHref = evt.access_url
+                            ? `${evt.access_url}${authToken ? `?token=${encodeURIComponent(authToken)}` : ''}`
+                            : (evt.action_url || '');
+                        const isExternalHref = resolvedActionHref.startsWith('http://')
+                            || resolvedActionHref.startsWith('https://')
+                            || resolvedActionHref.startsWith('/api/');
 
                         return (
                             <div
@@ -605,6 +660,14 @@ export const StudentRoutinePage: React.FC = () => {
                                             </span>
                                         )}
 
+                                        {/* Scheduled Lock Indicator for upcoming Study Material / Class Upload */}
+                                        {isScheduledLocked && (
+                                            <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200 flex items-center gap-1">
+                                                <Lock className="w-3 h-3 text-amber-600" />
+                                                <span>{evt.unlock_time_display || evt.time_display ? `${evt.unlock_time_display || evt.time_display} এ আনলক হবে` : 'নির্ধারিত সময়ে আনলক হবে'}</span>
+                                            </span>
+                                        )}
+
                                         {/* Shipped / Delivered status for parcel */}
                                         {isBookParcel && evt.status === 'shipped' && (
                                             <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-100 text-amber-800 flex items-center gap-1">
@@ -666,8 +729,8 @@ export const StudentRoutinePage: React.FC = () => {
                                 </div>
 
                                 {/* Right Column: Action Button */}
-                                <div className="shrink-0 flex items-center sm:self-center">
-                                    {evt.is_live ? (
+                                <div className="shrink-0 flex flex-wrap items-center gap-2 sm:self-center">
+                                    {evt.is_live && evt.action_url ? (
                                         <Link
                                             to={evt.action_url}
                                             className="px-5 py-2.5 rounded-full bg-[#0B4B34] hover:bg-emerald-800 text-white font-bold text-xs flex items-center gap-1.5 shadow-md shadow-emerald-950/20 animate-pulse transition-all"
@@ -677,17 +740,47 @@ export const StudentRoutinePage: React.FC = () => {
                                                 {isLiveExam ? 'পরীক্ষায় অংশ নিন' : 'ক্লাসে যুক্ত হন'}
                                             </span>
                                         </Link>
-                                    ) : isClassUpload ? (
+                                    ) : isScheduledLocked && (isMaterial || isClassUpload) ? (
+                                        <div className="flex flex-wrap items-center gap-2">
+                                            <span
+                                                title="নির্ধারিত সময়ের আগে ডাউনলোড বা ওপেন করা যাবে না"
+                                                className="px-4 py-2 rounded-full bg-slate-100 text-slate-500 font-bold text-xs flex items-center gap-1.5 border border-slate-200 cursor-not-allowed select-none"
+                                            >
+                                                <Lock className="w-3.5 h-3.5 text-amber-600" />
+                                                <span>
+                                                    {evt.unlock_time_display || evt.time_display
+                                                        ? `${evt.unlock_time_display || evt.time_display} এ আনলক`
+                                                        : 'নির্ধারিত সময়ে আনলক হবে'}
+                                                </span>
+                                            </span>
+                                            <button
+                                                type="button"
+                                                onClick={() => handleToggleReminder(eventKey, evt.title)}
+                                                className={`px-3.5 py-2 rounded-full font-bold text-xs flex items-center gap-1.5 transition-all cursor-pointer ${
+                                                    isReminderSet
+                                                        ? 'bg-emerald-100 text-[#0B4B34] border border-emerald-300'
+                                                        : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                                                }`}
+                                            >
+                                                <Bell className={`w-3.5 h-3.5 ${isReminderSet ? 'fill-current text-[#0B4B34]' : 'text-slate-400'}`} />
+                                                <span>{isReminderSet ? 'রিমাইন্ডার সেট' : 'রিমাইন্ডার'}</span>
+                                            </button>
+                                        </div>
+                                    ) : isClassUpload && resolvedActionHref ? (
                                         <a
-                                            href={evt.action_url}
+                                            href={resolvedActionHref}
+                                            target={isExternalHref ? '_blank' : undefined}
+                                            rel={isExternalHref ? 'noopener noreferrer' : undefined}
                                             className="px-4 py-2 rounded-full bg-sky-50 hover:bg-sky-100 text-sky-700 font-bold text-xs flex items-center gap-1.5 border border-sky-200 transition-colors"
                                         >
                                             <PlayCircle className="w-3.5 h-3.5 text-sky-600" />
                                             <span>{evt.action_text || 'ক্লাস দেখুন'}</span>
                                         </a>
-                                    ) : isMaterial ? (
+                                    ) : isMaterial && resolvedActionHref ? (
                                         <a
-                                            href={evt.action_url}
+                                            href={resolvedActionHref}
+                                            target={isExternalHref ? '_blank' : undefined}
+                                            rel={isExternalHref ? 'noopener noreferrer' : undefined}
                                             className="px-4 py-2 rounded-full bg-teal-50 hover:bg-teal-100 text-teal-700 font-bold text-xs flex items-center gap-1.5 border border-teal-200 transition-colors"
                                         >
                                             <FileText className="w-3.5 h-3.5 text-teal-600" />
@@ -714,7 +807,7 @@ export const StudentRoutinePage: React.FC = () => {
                                                 <span>{evt.action_text || 'পার্সেল বিবরণ'}</span>
                                             </button>
                                         )
-                                    ) : evt.is_completed ? (
+                                    ) : evt.is_completed && evt.action_url ? (
                                         <Link
                                             to={evt.action_url}
                                             className="px-4 py-2 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs transition-colors"

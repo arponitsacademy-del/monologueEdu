@@ -5,10 +5,12 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Lesson;
 use App\Models\LessonAttachment;
+use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
+use Laravel\Sanctum\PersonalAccessToken;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -19,6 +21,8 @@ class LessonAttachmentController extends Controller
      */
     public function upload(Request $request, Lesson $lesson): JsonResponse
     {
+        LessonAttachment::ensureScheduleColumnExists();
+
         $user = auth()->user();
         if (! $user->isAdmin() && ! $lesson->course->isAssignedTeacher($user->id)) {
             abort(403, 'এই লেসনে ম্যাটেরিয়াল আপলোডের অনুমতি নেই।');
@@ -31,6 +35,7 @@ class LessonAttachmentController extends Controller
 
         $request->validate([
             'file' => ['required', 'file', 'max:51200'], // 50MB max
+            'available_at' => ['nullable', 'date'],
         ]);
 
         $file = $request->file('file');
@@ -47,6 +52,7 @@ class LessonAttachmentController extends Controller
             'file_size' => $fileSize,
             'file_path' => $path,
             'is_private' => true,
+            'available_at' => $this->parseAvailableAt($request->input('available_at')),
         ]);
 
         return response()->json([
@@ -60,6 +66,8 @@ class LessonAttachmentController extends Controller
      */
     public function storeLink(Request $request, Lesson $lesson): JsonResponse
     {
+        LessonAttachment::ensureScheduleColumnExists();
+
         $user = auth()->user();
         if (! $user->isAdmin() && ! $lesson->course->isAssignedTeacher($user->id)) {
             abort(403, 'এই লেসনে ম্যাটেরিয়াল যুক্ত করার অনুমতি নেই।');
@@ -68,6 +76,7 @@ class LessonAttachmentController extends Controller
         $request->validate([
             'title' => ['required', 'string', 'max:255'],
             'url' => ['required', 'url', 'max:2000'],
+            'available_at' => ['nullable', 'date'],
         ]);
 
         $url = trim($request->input('url'));
@@ -87,12 +96,42 @@ class LessonAttachmentController extends Controller
             'file_size' => 0,
             'file_path' => $url,
             'is_private' => false,
+            'available_at' => $this->parseAvailableAt($request->input('available_at')),
         ]);
 
         return response()->json([
             'message' => 'স্টাডি ম্যাটেরিয়াল লিংক সফলভাবে যুক্ত হয়েছে।',
             'attachment' => $attachment,
         ], 201);
+    }
+
+    /**
+     * Update or clear the release schedule of an existing lesson attachment.
+     */
+    public function updateSchedule(Request $request, LessonAttachment $attachment): JsonResponse
+    {
+        LessonAttachment::ensureScheduleColumnExists();
+
+        $user = auth()->user();
+        $course = $attachment->lesson->course;
+        if (! $user->isAdmin() && ! $course->isAssignedTeacher($user->id)) {
+            abort(403, 'এই ম্যাটেরিয়ালের সিডিউল পরিবর্তনের অনুমতি নেই।');
+        }
+
+        $validated = $request->validate([
+            'available_at' => ['nullable', 'date'],
+        ]);
+
+        $attachment->update([
+            'available_at' => $this->parseAvailableAt($validated['available_at'] ?? null),
+        ]);
+
+        return response()->json([
+            'message' => $attachment->available_at
+                ? 'স্টাডি ম্যাটেরিয়ালের প্রকাশের সময় সফলভাবে সিডিউল করা হয়েছে।'
+                : 'স্টাডি ম্যাটেরিয়ালের সিডিউল সরানো হয়েছে।',
+            'attachment' => $attachment->fresh(),
+        ]);
     }
 
     /**
@@ -120,19 +159,16 @@ class LessonAttachmentController extends Controller
     }
 
     /**
-     * Download or redirect to attachment.
+     * Download or redirect to attachment (enforcing auth, enrollment, and release schedule).
      */
-    public function download(Request $request, LessonAttachment $attachment): StreamedResponse|BinaryFileResponse|RedirectResponse
+    public function download(Request $request, LessonAttachment $attachment): StreamedResponse|BinaryFileResponse|RedirectResponse|JsonResponse
     {
-        // 1. If it is an external link or Google Drive link, redirect directly to the URL
-        if (str_starts_with($attachment->file_path, 'http://') || str_starts_with($attachment->file_path, 'https://')) {
-            return redirect()->away($attachment->file_path);
-        }
+        LessonAttachment::ensureScheduleColumnExists();
 
-        // 2. Resolve authenticated user from Bearer header or query token
-        $user = auth()->user();
+        // 1. Resolve authenticated user from Bearer header or query token FIRST
+        $user = auth('sanctum')->user() ?? auth()->user();
         if (! $user && $request->filled('token')) {
-            $personalToken = \Laravel\Sanctum\PersonalAccessToken::findToken($request->query('token'));
+            $personalToken = PersonalAccessToken::findToken((string) $request->query('token'));
             if ($personalToken && $personalToken->tokenable) {
                 $user = $personalToken->tokenable;
             }
@@ -141,12 +177,14 @@ class LessonAttachmentController extends Controller
         $lesson = $attachment->lesson;
         $course = $lesson->course;
 
-        // Verify authorization
+        $isAdminOrTeacher = false;
         $canAccess = false;
         if ($user) {
             if ($user->isAdmin()) {
+                $isAdminOrTeacher = true;
                 $canAccess = true;
             } elseif ($user->isTeacher() && $course->isAssignedTeacher($user->id)) {
+                $isAdminOrTeacher = true;
                 $canAccess = true;
             } elseif ($user->isEnrolledIn($course->id)) {
                 $canAccess = true;
@@ -160,10 +198,36 @@ class LessonAttachmentController extends Controller
             abort(403, 'এই স্টাডি ম্যাটেরিয়াল ডাউনলোড করার জন্য আপনাকে কোর্সে এনরোল থাকতে হবে।');
         }
 
+        // 2. Enforce scheduled release lock before serving either external links OR local files
+        $effectiveAvailableAt = $attachment->effectiveAvailableAt();
+        if ($effectiveAvailableAt && $effectiveAvailableAt->isFuture() && ! $isAdminOrTeacher) {
+            return response()->json([
+                'message' => 'এই স্টাডি ম্যাটেরিয়ালটি নির্ধারিত সময়ের আগে ডাউনলোড করা যাবে না।',
+                'is_locked' => true,
+                'available_at' => $effectiveAvailableAt->toISOString(),
+            ], 403);
+        }
+
+        // 3. External link or Google Drive redirect (only after passing auth + schedule checks)
+        if (str_starts_with($attachment->file_path, 'http://') || str_starts_with($attachment->file_path, 'https://')) {
+            return redirect()->away($attachment->file_path);
+        }
+
         if (! Storage::exists($attachment->file_path)) {
             abort(404, 'ফাইলটি স্টোরেজে খুঁজে পাওয়া যায়নি।');
         }
 
         return Storage::download($attachment->file_path, $attachment->file_name);
+    }
+
+    protected function parseAvailableAt(?string $value): ?Carbon
+    {
+        if (! $value) {
+            return null;
+        }
+
+        $tz = config('app.timezone', 'Asia/Dhaka');
+
+        return Carbon::parse($value, $tz)->setTimezone($tz);
     }
 }

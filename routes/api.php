@@ -77,9 +77,10 @@ Route::match(['get', 'post'], 'payment/shurjopay/cancel', [ShurjopayController::
 // bKash Public Redirect Callback
 Route::match(['get', 'post'], 'payment/bkash/callback', [BkashController::class, 'callback']);
 
-// Public/Token-aware Attachment Download & Redirect
+// Public/Token-aware Attachment & Scheduled Routine Material Download/Redirect
 Route::get('exams/csv-template', [ExamBuilderController::class, 'downloadCsvTemplate']);
 Route::get('learning/attachments/{attachment}/download', [LessonAttachmentController::class, 'download']);
+Route::get('student/routine/{routine}/access', [RoutineController::class, 'accessRoutineMaterial']);
 
 // Backup OAuth Callback (state-verified), Signed Archive Download, and Secret Cron Trigger
 Route::get('admin/backups/google-drive/callback', [AdminBackupController::class, 'googleDriveCallback']);
@@ -229,6 +230,7 @@ Route::middleware('auth:sanctum')->group(function () {
 
         Route::post('lessons/{lesson}/attachments', [LessonAttachmentController::class, 'upload']);
         Route::post('lessons/{lesson}/attachments/link', [LessonAttachmentController::class, 'storeLink']);
+        Route::patch('attachments/{attachment}/schedule', [LessonAttachmentController::class, 'updateSchedule']);
         Route::delete('attachments/{attachment}', [LessonAttachmentController::class, 'delete']);
 
         // Course Attached Exams

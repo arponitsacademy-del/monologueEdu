@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Course;
 use App\Models\Enrollment;
 use App\Models\Lesson;
+use App\Models\LessonAttachment;
 use App\Models\LessonProgress;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -163,11 +164,42 @@ class EnrollmentController extends Controller
             ->pluck('lesson_id')
             ->toArray();
 
+        LessonAttachment::ensureScheduleColumnExists();
+
+        $isAdminOrTeacher = $user->isAdmin()
+            || (method_exists($user, 'canAccessAdminDashboard') && $user->canAccessAdminDashboard())
+            || ($user->isTeacher() && $course->isAssignedTeacher($user->id));
+
+        $lesson->load(['attachments', 'section']);
+
+        $formattedAttachments = $lesson->attachments->map(function (LessonAttachment $att) use ($isAdminOrTeacher) {
+            $effectiveAvailableAt = $att->effectiveAvailableAt();
+            $isScheduledFuture = $effectiveAvailableAt !== null && $effectiveAvailableAt->isFuture();
+            $isLockedForUser = $isScheduledFuture && ! $isAdminOrTeacher;
+
+            $data = $att->toArray();
+            $data['formatted_size'] = $att->formatted_size;
+            $data['available_at'] = $effectiveAvailableAt ? $effectiveAvailableAt->toISOString() : null;
+            $data['is_locked'] = $isLockedForUser;
+            $data['is_scheduled'] = $isScheduledFuture;
+
+            // Never leak external link URLs or file paths before the scheduled release time
+            if ($isLockedForUser) {
+                $data['file_path'] = null;
+            }
+
+            return $data;
+        })->values();
+
+        $lessonPayload = $lesson->toArray();
+        $lessonPayload['attachments'] = $formattedAttachments;
+
         return response()->json([
-            'lesson' => $lesson->load(['attachments', 'section']),
+            'lesson' => $lessonPayload,
             'sections' => $sections,
             'completed_lesson_ids' => $completedLessonIds,
             'is_completed' => in_array($lesson->id, $completedLessonIds, true),
+            'server_now' => now()->toISOString(),
         ]);
     }
 

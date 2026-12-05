@@ -20,7 +20,9 @@ import {
     ArrowLeft,
     Check,
     ExternalLink,
-    Eye
+    Eye,
+    Lock,
+    Clock
 } from 'lucide-react';
 import { useLanguage } from '../../context/LanguageContext';
 import { PlyrVideoPlayer } from '../../components/shared/PlyrVideoPlayer';
@@ -325,10 +327,47 @@ export const LessonPlayerPage: React.FC = () => {
                                     {lesson.attachments.map((att) => {
                                         const isLink = att.file_path?.startsWith('http') || att.file_type === 'link' || att.file_type === 'google_drive';
                                         const isDrive = att.file_type === 'google_drive' || att.file_path?.includes('drive.google.com') || att.file_path?.includes('docs.google.com');
+                                        const availableAtDate = att.available_at ? new Date(att.available_at) : null;
+                                        const isScheduledFuture = availableAtDate !== null && !Number.isNaN(availableAtDate.getTime()) && availableAtDate.getTime() > Date.now();
+                                        const isLocked = Boolean(att.is_locked) || (!isAdminPreview && isScheduledFuture);
                                         const token = localStorage.getItem('auth_token') || '';
-                                        const targetUrl = isLink
-                                            ? att.file_path
-                                            : `/api/learning/attachments/${att.id}/download${token ? `?token=${encodeURIComponent(token)}` : ''}`;
+                                        const targetUrl = `/api/learning/attachments/${att.id}/download${token ? `?token=${encodeURIComponent(token)}` : ''}`;
+
+                                        const releaseLabel = availableAtDate && !Number.isNaN(availableAtDate.getTime())
+                                            ? availableAtDate.toLocaleString('bn-BD', {
+                                                day: 'numeric',
+                                                month: 'short',
+                                                hour: 'numeric',
+                                                minute: '2-digit',
+                                            })
+                                            : null;
+
+                                        if (isLocked) {
+                                            return (
+                                                <div
+                                                    key={att.id}
+                                                    title="নির্ধারিত সময়ের আগে এই স্টাডি ম্যাটেরিয়ালটি ডাউনলোড করা যাবে না"
+                                                    className="p-3.5 rounded-xl bg-slate-800/40 border border-amber-500/30 flex items-center justify-between gap-3 cursor-not-allowed select-none opacity-85"
+                                                >
+                                                    <div className="truncate mr-2">
+                                                        <div className="flex items-center gap-1.5">
+                                                            <h4 className="text-xs font-bold text-slate-300 truncate">
+                                                                {att.file_name}
+                                                            </h4>
+                                                        </div>
+                                                        <span className="text-[10px] text-amber-400 font-semibold mt-0.5 flex items-center gap-1">
+                                                            <Clock className="w-3 h-3 shrink-0" />
+                                                            <span>
+                                                                {releaseLabel
+                                                                    ? `${releaseLabel} এ আনলক হবে`
+                                                                    : 'নির্ধারিত সময়ে আনলক হবে'}
+                                                            </span>
+                                                        </span>
+                                                    </div>
+                                                    <Lock className="w-4 h-4 text-amber-400 shrink-0" />
+                                                </div>
+                                            );
+                                        }
 
                                         return (
                                             <a

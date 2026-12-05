@@ -119,8 +119,12 @@ export interface LessonAttachment {
     file_name: string;
     file_type: string;
     file_size: number;
+    file_path?: string | null;
     formatted_size?: string;
     is_private: boolean;
+    available_at?: string | null;
+    is_locked?: boolean;
+    is_scheduled?: boolean;
     created_at?: string;
 }
 

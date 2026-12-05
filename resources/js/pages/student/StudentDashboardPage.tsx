@@ -14,7 +14,8 @@ import {
     CheckCircle2, 
     Award, 
     Loader2,
-    Radio
+    Radio,
+    Lock
 } from 'lucide-react';
 
 export const StudentDashboardPage: React.FC = () => {
@@ -499,7 +500,18 @@ export const StudentDashboardPage: React.FC = () => {
                                     <p className="text-xs">আজকের দিনে নির্ধারিত কোনো ক্লাস বা পরীক্ষা নেই।</p>
                                 </div>
                             ) : (
-                                todayRoutineEvents.slice(0, 3).map((evt: any) => (
+                                todayRoutineEvents.slice(0, 3).map((evt: any) => {
+                                    const isGatedType = evt.type === 'material' || evt.type === 'class_upload';
+                                    const isLocked = Boolean(evt.is_locked) || (isGatedType && (evt.is_upcoming || !evt.action_url));
+                                    const token = localStorage.getItem('auth_token') || '';
+                                    const targetHref = evt.access_url
+                                        ? `${evt.access_url}${token ? `?token=${encodeURIComponent(token)}` : ''}`
+                                        : (evt.action_url || '/student/routine');
+                                    const isExternalOrApi = targetHref.startsWith('http://')
+                                        || targetHref.startsWith('https://')
+                                        || targetHref.startsWith('/api/');
+
+                                    return (
                                     <div key={`${evt.type}-${evt.id}`} className="flex items-start gap-3">
                                         <div className="w-12 shrink-0 pt-0.5 text-right">
                                             <span className="text-xs font-bold text-slate-700 block">
@@ -541,14 +553,34 @@ export const StudentDashboardPage: React.FC = () => {
                                                 {evt.subject} • {evt.course_title}
                                             </p>
                                         </div>
-                                        <Link
-                                            to={evt.action_url || '/student/routine'}
-                                            className="px-3 py-1 rounded-full text-[11px] font-bold bg-slate-100 hover:bg-emerald-50 hover:text-[#0B4B34] text-slate-600 shrink-0 transition-colors self-center"
-                                        >
-                                            {evt.is_live ? 'যুক্ত হন' : (evt.action_text || 'দেখুন')}
-                                        </Link>
+                                        {isLocked ? (
+                                            <span
+                                                title="নির্ধারিত সময়ের আগে ডাউনলোড করা যাবে না"
+                                                className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200 shrink-0 self-center flex items-center gap-1 cursor-not-allowed select-none"
+                                            >
+                                                <Lock className="w-3 h-3" />
+                                                <span>অপেক্ষমাণ</span>
+                                            </span>
+                                        ) : isExternalOrApi ? (
+                                            <a
+                                                href={targetHref}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                className="px-3 py-1 rounded-full text-[11px] font-bold bg-slate-100 hover:bg-emerald-50 hover:text-[#0B4B34] text-slate-600 shrink-0 transition-colors self-center"
+                                            >
+                                                {evt.action_text || 'দেখুন'}
+                                            </a>
+                                        ) : (
+                                            <Link
+                                                to={targetHref}
+                                                className="px-3 py-1 rounded-full text-[11px] font-bold bg-slate-100 hover:bg-emerald-50 hover:text-[#0B4B34] text-slate-600 shrink-0 transition-colors self-center"
+                                            >
+                                                {evt.is_live ? 'যুক্ত হন' : (evt.action_text || 'দেখুন')}
+                                            </Link>
+                                        )}
                                     </div>
-                                ))
+                                    );
+                                })
                             )}
                         </div>
                     </div>
