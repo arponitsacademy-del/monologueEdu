@@ -778,11 +778,11 @@ class ExamSubmissionController extends Controller
 
         $subsByExam = $allLiveAttemptSubs->groupBy('exam_id');
 
-        // Only surface live exams that have at least 1 live-time submission on the leaderboard
+        // Include all non-upcoming live exams (so missed live exams also appear with Absent status and viewable leaderboard)
         $liveExamsList = $candidateExams
-            ->filter(fn (Exam $exam) => $subsByExam->has($exam->id) && $subsByExam->get($exam->id)->isNotEmpty())
+            ->filter(fn (Exam $exam) => ! $exam->isLiveUpcoming() || ($subsByExam->has($exam->id) && $subsByExam->get($exam->id)->isNotEmpty()))
             ->map(function (Exam $exam) use ($subsByExam, $user, $enrolledIds) {
-                $examSubs = $subsByExam->get($exam->id)->values();
+                $examSubs = $subsByExam->has($exam->id) ? $subsByExam->get($exam->id)->values() : collect();
                 $userSubIndex = $examSubs->search(fn ($s) => (int) $s->user_id === (int) $user->id);
                 $userSub = $userSubIndex !== false ? $examSubs->get($userSubIndex) : null;
 
@@ -812,6 +812,7 @@ class ExamSubmissionController extends Controller
                     'is_live_expired' => $exam->isLiveExpired(),
                     'participants_count' => $examSubs->count(),
                     'user_participated_live' => $userSub !== null,
+                    'user_status' => $userSub !== null ? 'participated' : 'absent',
                     'user_rank' => $userSub !== null ? ($userSubIndex + 1) : null,
                     'user_marks' => $userSub !== null ? (float) $userSub->obtained_marks : null,
                 ];
@@ -918,7 +919,10 @@ class ExamSubmissionController extends Controller
                 'total_points' => 0,
                 'exams_count' => 0,
                 'is_current_user' => true,
+                'is_absent' => $selectedExam !== null,
             ];
+        } else {
+            $currentUserRanking['is_absent'] = false;
         }
 
         return response()->json([

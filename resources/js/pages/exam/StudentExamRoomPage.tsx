@@ -727,16 +727,38 @@ export const StudentExamRoomPage: React.FC = () => {
                                     <span>অসদুপায়ের কারণে ফলাফল বাতিল (Disqualified)</span>
                                 </div>
                             ) : resultData.merit_position ? (
-                                <div className="inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-gradient-to-r from-amber-500/10 via-purple-500/10 to-sky-500/10 border border-amber-300 dark:border-amber-800/60 print:bg-amber-50 print:border-amber-300">
-                                    <Award className="w-5 h-5 text-amber-500" />
-                                    <span className="text-sm font-bold text-slate-800 dark:text-slate-100">
-                                        Your Rank (Merit Position): <span className="text-amber-600 dark:text-amber-400 text-lg">#{resultData.merit_position}</span>
-                                    </span>
+                                <div className="inline-flex items-center gap-2 flex-wrap justify-center">
+                                    <div className="inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-gradient-to-r from-amber-500/10 via-purple-500/10 to-sky-500/10 border border-amber-300 dark:border-amber-800/60 print:bg-amber-50 print:border-amber-300">
+                                        <Award className="w-5 h-5 text-amber-500" />
+                                        <span className="text-sm font-bold text-slate-800 dark:text-slate-100">
+                                            Your Rank (Merit Position): <span className="text-amber-600 dark:text-amber-400 text-lg">#{resultData.merit_position}</span>
+                                        </span>
+                                    </div>
+                                    {exam?.exam_type === 'live' && (
+                                        <Link
+                                            to={`/student/leaderboard?exam_id=${exam.id}`}
+                                            className="print:hidden inline-flex items-center gap-1.5 px-4 py-2.5 rounded-2xl bg-amber-500 hover:bg-amber-600 text-white text-xs sm:text-sm font-bold shadow-sm transition-colors"
+                                        >
+                                            <Trophy className="w-4 h-4" />
+                                            <span>লিডারবোর্ড দেখুন</span>
+                                        </Link>
+                                    )}
                                 </div>
                             ) : (
-                                <div className="inline-flex items-center gap-2 px-4 py-2 rounded-2xl bg-purple-50 dark:bg-purple-950/50 border border-purple-200 dark:border-purple-800 text-purple-700 dark:text-purple-300 text-xs font-bold">
-                                    <RotateCcw className="w-4 h-4" />
-                                    <span>প্র্যাকটিস মোড — এই ফলাফল লিডারবোর্ডে যুক্ত হয় না</span>
+                                <div className="inline-flex items-center gap-2 flex-wrap justify-center">
+                                    <div className="inline-flex items-center gap-2 px-4 py-2 rounded-2xl bg-purple-50 dark:bg-purple-950/50 border border-purple-200 dark:border-purple-800 text-purple-700 dark:text-purple-300 text-xs font-bold">
+                                        <RotateCcw className="w-4 h-4" />
+                                        <span>প্র্যাকটিস মোড — এই ফলাফল লিডারবোর্ডে যুক্ত হয় না</span>
+                                    </div>
+                                    {exam?.exam_type === 'live' && (
+                                        <Link
+                                            to={`/student/leaderboard?exam_id=${exam.id}`}
+                                            className="print:hidden inline-flex items-center gap-1.5 px-4 py-2 rounded-2xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 text-xs font-bold transition-colors"
+                                        >
+                                            <Trophy className="w-4 h-4 text-amber-500" />
+                                            <span>লাইভ লিডারবোর্ড দেখুন</span>
+                                        </Link>
+                                    )}
                                 </div>
                             )}
 

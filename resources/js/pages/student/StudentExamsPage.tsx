@@ -8,6 +8,7 @@ import {
     ClipboardList,
     Search,
     Award,
+    Trophy,
     TrendingUp,
     CheckCircle2,
     XCircle,
@@ -75,6 +76,7 @@ interface AvailableExam {
 interface ExamItem {
     id: number;
     title: string;
+    exam_type?: string;
     total_marks: number;
     duration_minutes: number;
     has_negative_marking: boolean;
@@ -619,7 +621,15 @@ export const StudentExamsPage: React.FC = () => {
                                                         </span>
                                                     </div>
 
-                                                     <div className="flex items-center gap-2">
+                                                     <div className="flex items-center gap-1.5 flex-wrap justify-end">
+                                                         {exam.is_live && (
+                                                             <Link
+                                                                 to={`/student/leaderboard?exam_id=${exam.id}`}
+                                                                 className="inline-flex items-center gap-1 px-2.5 py-2 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-bold rounded-xl transition-colors"
+                                                             >
+                                                                 <Trophy className="w-3.5 h-3.5 text-amber-500" /> লিডারবোর্ড
+                                                             </Link>
+                                                         )}
                                                          {exam.submission?.id && (
                                                              <button
                                                                  type="button"
@@ -666,14 +676,22 @@ export const StudentExamsPage: React.FC = () => {
                                                     <ArrowRight className="w-3.5 h-3.5 ml-0.5" />
                                                 </Link>
                                             ) : exam.is_live_expired ? (
-                                                <Link
-                                                    to={`/exams/${exam.id}/take`}
-                                                    className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold rounded-xl transition-colors shadow-sm"
-                                                >
-                                                    <PlayCircle className="w-4 h-4" />
-                                                    প্র্যাকটিস শুরু করুন
-                                                    <ArrowRight className="w-3.5 h-3.5 ml-0.5" />
-                                                </Link>
+                                                <div className="w-full flex items-center gap-2">
+                                                    <Link
+                                                        to={`/student/leaderboard?exam_id=${exam.id}`}
+                                                        className="inline-flex items-center justify-center gap-1 px-3 py-2.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-bold rounded-xl transition-colors shrink-0"
+                                                    >
+                                                        <Trophy className="w-3.5 h-3.5 text-amber-500" />
+                                                        লিডারবোর্ড
+                                                    </Link>
+                                                    <Link
+                                                        to={`/exams/${exam.id}/take`}
+                                                        className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2.5 bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold rounded-xl transition-colors shadow-sm"
+                                                    >
+                                                        <PlayCircle className="w-4 h-4" />
+                                                        প্র্যাকটিস শুরু করুন
+                                                    </Link>
+                                                </div>
                                             ) : (
                                                 <Link
                                                     to={`/exams/${exam.id}/take`}
@@ -863,10 +881,27 @@ export const StudentExamsPage: React.FC = () => {
                                             </td>
 
                                             <td className="px-6 py-4 text-center">
-                                                <div className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-amber-50 text-amber-800 border border-amber-200 font-bold text-xs">
-                                                    <Award className="h-3.5 w-3.5 text-amber-500" />
-                                                    <span>#{sub.merit_position}</span>
-                                                    <span className="text-[10px] text-gray-500 font-normal">/ {sub.total_participants} Candidates</span>
+                                                <div className="inline-flex items-center gap-1.5 flex-wrap justify-center">
+                                                    {sub.merit_position ? (
+                                                        <div className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-amber-50 text-amber-800 border border-amber-200 font-bold text-xs">
+                                                            <Award className="h-3.5 w-3.5 text-amber-500" />
+                                                            <span>#{sub.merit_position}</span>
+                                                            <span className="text-[10px] text-gray-500 font-normal">/ {sub.total_participants}</span>
+                                                        </div>
+                                                    ) : (
+                                                        <span className="inline-flex items-center px-2 py-0.5 rounded-lg bg-slate-100 text-slate-600 text-[11px] font-bold">
+                                                            প্র্যাকটিস
+                                                        </span>
+                                                    )}
+                                                    {sub.exam?.exam_type === 'live' && (
+                                                        <Link
+                                                            to={`/student/leaderboard?exam_id=${sub.exam_id}`}
+                                                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[11px] font-bold transition-colors"
+                                                        >
+                                                            <Trophy className="h-3 w-3 text-amber-500" />
+                                                            লিডারবোর্ড
+                                                        </Link>
+                                                    )}
                                                 </div>
                                             </td>
 

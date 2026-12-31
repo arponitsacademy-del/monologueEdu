@@ -296,11 +296,13 @@ class ExamReviewTest extends TestCase
 
         [$live1, $l1q1, $l1q2] = $makeExam($courseA, 'Physics Live Exam 1', Exam::TYPE_LIVE, now()->subMinutes(10), now()->addMinutes(30));
         [$live2, $l2q1, $l2q2] = $makeExam($courseA, 'Physics Live Exam 2', Exam::TYPE_LIVE, now()->subMinutes(5), now()->addMinutes(30));
+        [$missedLiveByStudent1, $mlq1, $mlq2] = $makeExam($courseA, 'Physics Live Exam 3 (Missed)', Exam::TYPE_LIVE, now()->subMinutes(10), now()->addMinutes(30));
+        [$upcomingLive] = $makeExam($courseA, 'Upcoming Future Live Exam', Exam::TYPE_LIVE, now()->addHours(2), now()->addHours(3));
         [$expiredOnlyPractice, $epq1, $epq2] = $makeExam($courseA, 'Expired Practice Only Live Exam', Exam::TYPE_LIVE, now()->subHours(3), now()->subHour());
         [$practiceExam, $pq1, $pq2] = $makeExam($courseA, 'Normal Practice Exam', Exam::TYPE_PRACTICE, null, null);
         [$otherCourseLive, $oq1, $oq2] = $makeExam($courseB, 'Chemistry Live Exam B', Exam::TYPE_LIVE, now()->subMinutes(10), now()->addMinutes(30));
 
-        // Student 1: Live 1 -> 10/10, Live 2 -> 5/10, Practice -> 10/10
+        // Student 1: Live 1 -> 10/10, Live 2 -> 5/10, Practice -> 10/10 (MISSES Live Exam 3!)
         Sanctum::actingAs($student1);
         $this->getJson("/api/student/exams/{$live1->id}/start")->assertOk();
         $this->postJson("/api/student/exams/{$live1->id}/submit", [
@@ -326,7 +328,7 @@ class ExamReviewTest extends TestCase
             ],
         ])->assertOk();
 
-        // Student 2: Live 1 -> 5/10, Live 2 -> 10/10, Expired Live (taken in practice mode) -> 10/10
+        // Student 2: Live 1 -> 5/10, Live 2 -> 10/10, Live 3 -> 10/10, Expired Live (taken in practice mode) -> 10/10
         Sanctum::actingAs($student2);
         $this->getJson("/api/student/exams/{$live1->id}/start")->assertOk();
         $this->postJson("/api/student/exams/{$live1->id}/submit", [
@@ -341,6 +343,14 @@ class ExamReviewTest extends TestCase
             'answers' => [
                 ['question_id' => $l2q1->id, 'student_answer' => ['1']],
                 ['question_id' => $l2q2->id, 'student_answer' => ['1']],
+            ],
+        ])->assertOk();
+
+        $this->getJson("/api/student/exams/{$missedLiveByStudent1->id}/start")->assertOk();
+        $this->postJson("/api/student/exams/{$missedLiveByStudent1->id}/submit", [
+            'answers' => [
+                ['question_id' => $mlq1->id, 'student_answer' => ['1']],
+                ['question_id' => $mlq2->id, 'student_answer' => ['1']],
             ],
         ])->assertOk();
 
@@ -362,21 +372,34 @@ class ExamReviewTest extends TestCase
             ],
         ])->assertOk();
 
-        // Verify Student 1's Leaderboard lists ONLY Live Exam 1 & Live Exam 2 (NOT practice, NOT expired-practice-only, NOT Course B)
+        // Verify Student 1's Leaderboard lists Live 1, Live 2, Missed Live 3, and Expired Live (as Absent),
+        // while EXCLUDING Practice Exam, Upcoming Future Live Exam, and Other Course Live Exam
         Sanctum::actingAs($student1);
         $overallRes = $this->getJson('/api/student/leaderboard?course_id=all&period=all')->assertOk();
-        $listedLiveExams = collect($overallRes->json('live_exams'));
-        $listedIds = $listedLiveExams->pluck('id')->all();
+        $listedLiveExams = collect($overallRes->json('live_exams'))->keyBy('id');
+        $listedIds = $listedLiveExams->keys()->all();
 
         $this->assertContains($live1->id, $listedIds);
         $this->assertContains($live2->id, $listedIds);
+        $this->assertContains($missedLiveByStudent1->id, $listedIds);
+        $this->assertContains($expiredOnlyPractice->id, $listedIds);
         $this->assertNotContains($practiceExam->id, $listedIds);
-        $this->assertNotContains($expiredOnlyPractice->id, $listedIds);
+        $this->assertNotContains($upcomingLive->id, $listedIds);
         $this->assertNotContains($otherCourseLive->id, $listedIds);
+
+        // Verify participated vs absent flags on the exam list
+        $this->assertSame('participated', $listedLiveExams->get($live1->id)['user_status']);
+        $this->assertSame(1, $listedLiveExams->get($live1->id)['user_rank']);
+        $this->assertSame('absent', $listedLiveExams->get($missedLiveByStudent1->id)['user_status']);
+        $this->assertNull($listedLiveExams->get($missedLiveByStudent1->id)['user_rank']);
+        $this->assertSame(0, $listedLiveExams->get($expiredOnlyPractice->id)['participants_count']);
+        $this->assertSame('absent', $listedLiveExams->get($expiredOnlyPractice->id)['user_status']);
 
         // Verify Live Exam 1 exam-wise leaderboard: Student 1 (#1 with 10), Student 2 (#2 with 5)
         $lbExam1 = $this->getJson("/api/student/leaderboard?course_id=all&exam_id={$live1->id}")->assertOk();
         $lbExam1->assertJsonPath('selected_exam.title', 'Physics Live Exam 1')
+            ->assertJsonPath('selected_exam.user_status', 'participated')
+            ->assertJsonPath('current_user.is_absent', false)
             ->assertJsonPath('total_participants', 2)
             ->assertJsonPath('leaderboard.0.user_id', $student1->id)
             ->assertJsonPath('leaderboard.0.total_points', 10)
@@ -391,6 +414,16 @@ class ExamReviewTest extends TestCase
             ->assertJsonPath('leaderboard.0.total_points', 10)
             ->assertJsonPath('leaderboard.1.user_id', $student1->id)
             ->assertJsonPath('leaderboard.1.total_points', 5);
+
+        // Verify Missed Live Exam 3: Student 1 is shown as ABSENT, yet CAN view Student 2 as #1 with 10 marks!
+        $lbMissed = $this->getJson("/api/student/leaderboard?course_id=all&exam_id={$missedLiveByStudent1->id}")->assertOk();
+        $lbMissed->assertJsonPath('selected_exam.title', 'Physics Live Exam 3 (Missed)')
+            ->assertJsonPath('selected_exam.user_status', 'absent')
+            ->assertJsonPath('current_user.is_absent', true)
+            ->assertJsonPath('current_user.rank', null)
+            ->assertJsonPath('total_participants', 1)
+            ->assertJsonPath('leaderboard.0.user_id', $student2->id)
+            ->assertJsonPath('leaderboard.0.total_points', 10);
 
         // Verify Student 1 cannot view Course B's live exam leaderboard directly
         $lbOther = $this->getJson("/api/student/leaderboard?course_id=all&exam_id={$otherCourseLive->id}")->assertOk();
