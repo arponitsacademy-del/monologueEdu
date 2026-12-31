@@ -27,9 +27,8 @@ export const CoursesPage: React.FC = () => {
     }, [activeSearch]);
 
     useEffect(() => {
-        if (searchParams.get('type') === 'free') {
-            setPriceType('free');
-        }
+        const typeParam = searchParams.get('type');
+        setPriceType(typeParam === 'free' ? 'free' : typeParam === 'paid' ? 'paid' : 'all');
     }, [searchParams]);
 
     // Fetch categories & custom page config from live API

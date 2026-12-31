@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
@@ -102,6 +102,7 @@ export const Navbar: React.FC = () => {
 
     const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
     const [openDropdownId, setOpenDropdownId] = useState<string | null>(null);
+    const [openMobileSubmenuId, setOpenMobileSubmenuId] = useState<string | null>(null);
     const [searchModalOpen, setSearchModalOpen] = useState(false);
     const [searchQuery, setSearchQuery] = useState('');
     const [logoError, setLogoError] = useState(false);
@@ -111,6 +112,37 @@ export const Navbar: React.FC = () => {
     const [scrolled, setScrolled] = useState(false);
     const [scrollProgress, setScrollProgress] = useState(0);
     const [announcementDismissed, setAnnouncementDismissed] = useState(false);
+
+    const navRef = useRef<HTMLElement | null>(null);
+    const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+    const clearCloseTimer = () => {
+        if (closeTimerRef.current) {
+            clearTimeout(closeTimerRef.current);
+            closeTimerRef.current = null;
+        }
+    };
+
+    const handleDropdownEnter = (id: string) => {
+        clearCloseTimer();
+        setOpenDropdownId(id);
+    };
+
+    const handleDropdownLeave = () => {
+        clearCloseTimer();
+        closeTimerRef.current = setTimeout(() => {
+            setOpenDropdownId(null);
+        }, 180);
+    };
+
+    const normalizeInternalUrl = (rawUrl?: string) => {
+        const trimmed = (rawUrl || '/').trim();
+        if (!trimmed || trimmed === '#') return '/';
+        if (trimmed.startsWith('/') || trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+            return trimmed;
+        }
+        return `/${trimmed}`;
+    };
 
     const headerSettings = settings?.header_settings;
     const logoUrl = headerSettings?.logo_url ?? settings?.logo_url ?? '/assets/monologue-logo.png';
@@ -171,18 +203,30 @@ export const Navbar: React.FC = () => {
             if (e.key === 'Escape') {
                 setSearchModalOpen(false);
                 setNotifDropdownOpen(false);
+                setOpenDropdownId(null);
+            }
+        };
+        const onClickOutside = (e: MouseEvent) => {
+            if (navRef.current && !navRef.current.contains(e.target as Node)) {
+                setOpenDropdownId(null);
             }
         };
         window.addEventListener('keydown', onKeyDown);
-        return () => window.removeEventListener('keydown', onKeyDown);
+        document.addEventListener('mousedown', onClickOutside);
+        return () => {
+            clearCloseTimer();
+            window.removeEventListener('keydown', onKeyDown);
+            document.removeEventListener('mousedown', onClickOutside);
+        };
     }, []);
 
     useEffect(() => {
         setMobileMenuOpen(false);
         setOpenDropdownId(null);
+        setOpenMobileSubmenuId(null);
         setSearchModalOpen(false);
         setNotifDropdownOpen(false);
-    }, [location.pathname]);
+    }, [location.pathname, location.search]);
 
     useEffect(() => {
         if (!user) return;
@@ -397,8 +441,9 @@ export const Navbar: React.FC = () => {
 
                         {/* Center Segmented Floating Navigation Dock (Desktop) */}
                         <nav
+                            ref={navRef}
                             aria-label="Primary Navigation"
-                            className="hidden lg:flex items-center gap-1 p-1 rounded-full bg-[var(--bg-subtle)]/90 border border-[var(--border)] shadow-inner"
+                            className="hidden lg:flex items-center gap-1 p-1 rounded-full bg-[var(--bg-subtle)]/90 border border-[var(--border)] shadow-inner relative z-[70]"
                         >
                             {menuItems.map((item) => {
                                 const hasChildren = Boolean(item.children && item.children.length > 0);
@@ -410,13 +455,19 @@ export const Navbar: React.FC = () => {
                                     return (
                                         <div
                                             key={item.id}
-                                            className="relative"
-                                            onMouseEnter={() => setOpenDropdownId(item.id)}
-                                            onMouseLeave={() => setOpenDropdownId(null)}
+                                            className={`relative ${isOpen ? 'z-[80]' : 'z-10'}`}
+                                            onMouseEnter={() => handleDropdownEnter(item.id)}
+                                            onMouseLeave={handleDropdownLeave}
                                         >
-                                            <Link
-                                                to={item.url}
-                                                className={`relative flex items-center gap-1.5 px-3.5 py-2 rounded-full text-[13.5px] font-semibold whitespace-nowrap transition-all duration-200 ${
+                                            <button
+                                                type="button"
+                                                aria-expanded={isOpen}
+                                                aria-haspopup="menu"
+                                                onClick={() => {
+                                                    clearCloseTimer();
+                                                    setOpenDropdownId((prev) => (prev === item.id ? null : item.id));
+                                                }}
+                                                className={`relative flex items-center gap-1.5 px-3.5 py-2 rounded-full text-[13.5px] font-semibold whitespace-nowrap transition-all duration-200 cursor-pointer ${
                                                     active || isOpen
                                                         ? 'bg-[var(--surface)] text-[var(--brand-blue)] shadow-sm ring-1 ring-[var(--border)]'
                                                         : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface)]/60'
@@ -424,37 +475,51 @@ export const Navbar: React.FC = () => {
                                             >
                                                 {getNavIcon(item, active || isOpen)}
                                                 <span>{itemLabel}</span>
-                                                <ChevronDown className={`w-3.5 h-3.5 opacity-60 transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`} />
+                                                <ChevronDown className={`w-3.5 h-3.5 opacity-70 transition-transform duration-200 ${isOpen ? 'rotate-180 text-[var(--brand-orange)]' : ''}`} />
                                                 {active && (
                                                     <span className="absolute -bottom-0.5 left-1/2 -translate-x-1/2 w-5 h-[3px] rounded-full bg-gradient-to-r from-[var(--brand-blue)] to-[var(--brand-orange)]" />
                                                 )}
-                                            </Link>
+                                            </button>
 
                                             {isOpen && (
-                                                <div className="absolute left-0 pt-2 min-w-[230px] w-max max-w-xs z-50">
-                                                    <div className="bg-[var(--surface)] rounded-2xl shadow-xl border border-[var(--border)] py-2 animate-pop-in">
+                                                <div
+                                                    role="menu"
+                                                    onMouseEnter={() => handleDropdownEnter(item.id)}
+                                                    onMouseLeave={handleDropdownLeave}
+                                                    className="absolute left-0 top-full pt-2.5 min-w-[240px] w-max max-w-xs z-[120]"
+                                                >
+                                                    <div className="bg-[var(--surface)] rounded-2xl shadow-2xl border border-[var(--border)] py-2 animate-pop-in">
                                                         {item.children!.map((sub) => {
                                                             const subLabel = getLocalizedText(sub.label, sub.label_en, language) || sub.label;
-                                                            return sub.is_external || sub.url.startsWith('http') ? (
+                                                            const subUrl = normalizeInternalUrl(sub.url);
+                                                            const isExt = Boolean(
+                                                                sub.is_external ||
+                                                                subUrl.startsWith('http://') ||
+                                                                subUrl.startsWith('https://') ||
+                                                                subUrl.startsWith('mailto:') ||
+                                                                subUrl.startsWith('tel:')
+                                                            );
+                                                            return isExt ? (
                                                                 <a
                                                                     key={sub.id}
-                                                                    href={sub.url}
+                                                                    href={subUrl}
                                                                     target="_blank"
                                                                     rel="noopener noreferrer"
-                                                                    className="flex items-center justify-between gap-2.5 px-4 py-2.5 text-xs font-semibold text-[var(--text-secondary)] hover:bg-[var(--brand-blue-soft)] hover:text-[var(--brand-blue)] transition-colors"
+                                                                    onClick={() => setOpenDropdownId(null)}
+                                                                    className="flex items-center justify-between gap-2.5 px-4 py-2.5 text-[13px] font-semibold text-[var(--text-secondary)] hover:bg-[var(--brand-blue-soft)] hover:text-[var(--brand-blue)] transition-colors cursor-pointer"
                                                                 >
-                                                                    <span className="flex items-center gap-2">
-                                                                        <span>{subLabel}</span>
-                                                                    </span>
-                                                                    <ExternalLink className="w-3 h-3 opacity-60" />
+                                                                    <span>{subLabel}</span>
+                                                                    <ExternalLink className="w-3.5 h-3.5 opacity-60 shrink-0" />
                                                                 </a>
                                                             ) : (
                                                                 <Link
                                                                     key={sub.id}
-                                                                    to={sub.url}
-                                                                    className="flex items-center gap-2.5 px-4 py-2.5 text-xs font-semibold text-[var(--text-secondary)] hover:bg-[var(--brand-blue-soft)] hover:text-[var(--brand-blue)] transition-colors"
+                                                                    to={subUrl}
+                                                                    onClick={() => setOpenDropdownId(null)}
+                                                                    className="flex items-center justify-between gap-2.5 px-4 py-2.5 text-[13px] font-semibold text-[var(--text-secondary)] hover:bg-[var(--brand-blue-soft)] hover:text-[var(--brand-blue)] transition-colors cursor-pointer"
                                                                 >
                                                                     <span>{subLabel}</span>
+                                                                    <ChevronRight className="w-3.5 h-3.5 opacity-45 shrink-0" />
                                                                 </Link>
                                                             );
                                                         })}
@@ -686,7 +751,27 @@ export const Navbar: React.FC = () => {
 
                                 return (
                                     <div key={item.id} className="space-y-1">
-                                        {item.is_external || item.url.startsWith('http') ? (
+                                        {hasChildren ? (
+                                            <button
+                                                type="button"
+                                                onClick={() =>
+                                                    setOpenMobileSubmenuId((prev) => (prev === item.id ? null : item.id))
+                                                }
+                                                className={`w-full flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-2xl text-[15px] font-semibold transition-colors cursor-pointer ${
+                                                    active || openMobileSubmenuId === item.id
+                                                        ? 'bg-[var(--brand-blue-soft)] text-[var(--brand-blue)] border border-[var(--brand-blue-border)]'
+                                                        : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'
+                                                }`}
+                                            >
+                                                <span className="flex items-center gap-3">
+                                                    <span className={`w-8 h-8 rounded-xl grid place-items-center ${active || openMobileSubmenuId === item.id ? 'bg-[var(--brand-blue)] text-white' : 'bg-[var(--bg-subtle)] text-[var(--text-muted)]'}`}>
+                                                        {getNavIcon(item, active || openMobileSubmenuId === item.id)}
+                                                    </span>
+                                                    <span>{itemLabel}</span>
+                                                </span>
+                                                <ChevronDown className={`w-4 h-4 transition-transform ${openMobileSubmenuId === item.id ? 'rotate-180' : ''}`} />
+                                            </button>
+                                        ) : item.is_external || item.url.startsWith('http') ? (
                                             <a
                                                 href={item.url}
                                                 target="_blank"
@@ -704,7 +789,7 @@ export const Navbar: React.FC = () => {
                                             </a>
                                         ) : (
                                             <Link
-                                                to={item.url}
+                                                to={normalizeInternalUrl(item.url)}
                                                 onClick={() => setMobileMenuOpen(false)}
                                                 className={`flex items-center gap-3 px-3.5 py-2.5 rounded-2xl text-[15px] font-semibold transition-colors ${
                                                     active
@@ -719,27 +804,30 @@ export const Navbar: React.FC = () => {
                                             </Link>
                                         )}
 
-                                        {hasChildren && (
-                                            <div className="pl-12 space-y-1">
+                                        {hasChildren && openMobileSubmenuId === item.id && (
+                                            <div className="pl-12 pr-2 py-1 space-y-1">
                                                 {item.children!.map((sub) => {
                                                     const subLabel = getLocalizedText(sub.label, sub.label_en, language) || sub.label;
-                                                    return sub.is_external || sub.url.startsWith('http') ? (
+                                                    const subUrl = normalizeInternalUrl(sub.url);
+                                                    const isExt = Boolean(sub.is_external || subUrl.startsWith('http://') || subUrl.startsWith('https://'));
+                                                    return isExt ? (
                                                         <a
                                                             key={sub.id}
-                                                            href={sub.url}
+                                                            href={subUrl}
                                                             target="_blank"
                                                             rel="noopener noreferrer"
                                                             onClick={() => setMobileMenuOpen(false)}
-                                                            className="block py-1.5 text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--brand-blue)]"
+                                                            className="flex items-center justify-between py-2 px-3 rounded-xl text-xs font-semibold text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--brand-blue)]"
                                                         >
-                                                            • {subLabel}
+                                                            <span>• {subLabel}</span>
+                                                            <ExternalLink className="w-3 h-3 opacity-60" />
                                                         </a>
                                                     ) : (
                                                         <Link
                                                             key={sub.id}
-                                                            to={sub.url}
+                                                            to={subUrl}
                                                             onClick={() => setMobileMenuOpen(false)}
-                                                            className="block py-1.5 text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--brand-blue)]"
+                                                            className="block py-2 px-3 rounded-xl text-xs font-semibold text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--brand-blue)]"
                                                         >
                                                             • {subLabel}
                                                         </Link>
