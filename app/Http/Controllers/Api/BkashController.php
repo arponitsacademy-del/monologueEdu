@@ -170,30 +170,14 @@ class BkashController extends Controller
         $affiliateProfile = null;
         $affiliateDiscount = 0.0;
         if (!empty($validated['affiliate_code'])) {
-            $affiliateProfile = AffiliateProfile::where('affiliate_code', $validated['affiliate_code'])
-                ->where('status', AffiliateProfile::STATUS_ACTIVE)
-                ->first();
-
-            if ($affiliateProfile && $affiliateProfile->user_id !== $user->id) {
-                $courseSetting = CourseAffiliateSetting::where('course_id', $course->id)->first();
-                $genSetting = AffiliateSetting::current();
-
-                $discountType = $courseSetting && $courseSetting->is_active
-                    ? $courseSetting->discount_type
-                    : $genSetting->default_discount_type;
-
-                $discountRate = $courseSetting && $courseSetting->is_active
-                    ? (float) $courseSetting->discount_amount
-                    : (float) $genSetting->default_discount_amount;
-
-                if ($discountType === 'percentage') {
-                    $affiliateDiscount = round(($courseFinalAmount * $discountRate) / 100, 2);
-                } else {
-                    $affiliateDiscount = min($courseFinalAmount, $discountRate);
-                }
-            } else {
-                $affiliateProfile = null;
-            }
+            $affResult = AffiliateProfile::resolveDiscountForCourse(
+                $course,
+                $courseFinalAmount,
+                $validated['affiliate_code'],
+                $user->id
+            );
+            $affiliateProfile = $affResult['profile'];
+            $affiliateDiscount = $affResult['discount'];
         }
 
         $courseFinalAmount = max(0, $courseFinalAmount - $affiliateDiscount);
@@ -516,41 +500,8 @@ class BkashController extends Controller
                     ]
                 );
 
-                // Handle Affiliate Commission
-                if ($order->affiliate_id && $order->final_amount > 0) {
-                    $affiliate = AffiliateProfile::find($order->affiliate_id);
-                    if ($affiliate && $affiliate->status === AffiliateProfile::STATUS_ACTIVE) {
-                        $courseSetting = CourseAffiliateSetting::where('course_id', $order->course_id)->first();
-                        $genSetting = AffiliateSetting::current();
-
-                        $commType = $courseSetting && $courseSetting->is_active
-                            ? $courseSetting->commission_type
-                            : $genSetting->default_commission_type;
-
-                        $commRate = $courseSetting && $courseSetting->is_active
-                            ? (float) $courseSetting->commission_amount
-                            : (float) $genSetting->default_commission_amount;
-
-                        if ($commType === 'percentage') {
-                            $commissionEarned = round(($order->final_amount * $commRate) / 100, 2);
-                        } else {
-                            $commissionEarned = min($order->final_amount, $commRate);
-                        }
-
-                        if ($commissionEarned > 0) {
-                            AffiliateCommission::create([
-                                'affiliate_id' => $affiliate->id,
-                                'order_id' => $order->id,
-                                'course_id' => $order->course_id,
-                                'order_amount' => $order->final_amount,
-                                'commission_rate' => $commRate,
-                                'commission_type' => $commType,
-                                'commission_amount' => $commissionEarned,
-                                'status' => AffiliateCommission::STATUS_PENDING,
-                            ]);
-                        }
-                    }
-                }
+                // Idempotent affiliate commission crediting (with buyer_id, balance, total_earned, self-referral guard)
+                AffiliateProfile::creditCommissionForOrder($order);
 
                 AuditLog::log('bkash_payment_completed', 'Order', $order->id, null, [
                     'order_number' => $order->order_number,

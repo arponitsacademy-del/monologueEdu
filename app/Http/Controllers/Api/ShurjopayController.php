@@ -147,30 +147,14 @@ class ShurjopayController extends Controller
         $affiliateProfile = null;
         $affiliateDiscount = 0.0;
         if (!empty($validated['affiliate_code'])) {
-            $affiliateProfile = AffiliateProfile::where('affiliate_code', $validated['affiliate_code'])
-                ->where('status', AffiliateProfile::STATUS_ACTIVE)
-                ->first();
-
-            if ($affiliateProfile && $affiliateProfile->user_id !== $user->id) {
-                $courseSetting = CourseAffiliateSetting::where('course_id', $course->id)->first();
-                $genSetting = AffiliateSetting::current();
-
-                $discountType = $courseSetting && $courseSetting->is_active
-                    ? $courseSetting->discount_type
-                    : $genSetting->default_discount_type;
-
-                $discountRate = $courseSetting && $courseSetting->is_active
-                    ? (float) $courseSetting->discount_amount
-                    : (float) $genSetting->default_discount_amount;
-
-                if ($discountType === 'percentage') {
-                    $affiliateDiscount = round(($courseFinalAmount * $discountRate) / 100, 2);
-                } else {
-                    $affiliateDiscount = min($courseFinalAmount, $discountRate);
-                }
-            } else {
-                $affiliateProfile = null;
-            }
+            $affResult = AffiliateProfile::resolveDiscountForCourse(
+                $course,
+                $courseFinalAmount,
+                $validated['affiliate_code'],
+                $user->id
+            );
+            $affiliateProfile = $affResult['profile'];
+            $affiliateDiscount = $affResult['discount'];
         }
 
         $courseFinalAmount = max(0, $courseFinalAmount - $affiliateDiscount);
@@ -473,49 +457,8 @@ class ShurjopayController extends Controller
                         ]
                     );
 
-                    // Credit affiliate commission if applicable
-                    if ($order->affiliate_id && $order->affiliateProfile) {
-                        $affiliate = $order->affiliateProfile;
-                        if ($affiliate->status === AffiliateProfile::STATUS_ACTIVE && $affiliate->user_id !== $order->user_id) {
-                            $courseSetting = CourseAffiliateSetting::where('course_id', $order->course_id)->first();
-                            $genSetting = AffiliateSetting::current();
-
-                            $commType = $courseSetting && $courseSetting->is_active
-                                ? $courseSetting->commission_type
-                                : $genSetting->default_commission_type;
-
-                            $commRate = $courseSetting && $courseSetting->is_active
-                                ? (float) $courseSetting->commission_amount
-                                : (float) $genSetting->default_commission_amount;
-
-                            $commAmount = $commType === 'percentage'
-                                ? round(($order->final_amount * $commRate) / 100, 2)
-                                : (float) $commRate;
-
-                            if ($commAmount > 0) {
-                                AffiliateCommission::firstOrCreate(
-                                    [
-                                        'order_id' => $order->id,
-                                        'affiliate_id' => $affiliate->id,
-                                    ],
-                                    [
-                                        'course_id' => $order->course_id,
-                                        'buyer_id' => $order->user_id,
-                                        'order_amount' => $order->final_amount,
-                                        'discount_given' => $order->affiliate_discount ?? 0,
-                                        'commission_type' => $commType,
-                                        'commission_rate' => $commRate,
-                                        'commission_amount' => $commAmount,
-                                        'status' => AffiliateCommission::STATUS_APPROVED,
-                                    ]
-                                );
-
-                                $affiliate->balance += $commAmount;
-                                $affiliate->total_earned += $commAmount;
-                                $affiliate->save();
-                            }
-                        }
-                    }
+                    // Idempotent affiliate commission crediting
+                    AffiliateProfile::creditCommissionForOrder($order);
 
                     // Log audit
                     AuditLog::log('shurjopay_payment_confirmed', 'Order', $order->id, null, [

@@ -28,7 +28,7 @@ class AffiliateStudentController extends Controller
             $isEligible = $user->hasPurchasedAnyCourse();
         }
 
-        $profile = $user->affiliateProfile;
+        $profile = AffiliateProfile::where('user_id', $user->id)->first();
 
         // If affiliate, load stats and courses for link generator
         $courses = [];
@@ -80,10 +80,11 @@ class AffiliateStudentController extends Controller
             ], 403);
         }
 
-        if ($user->affiliateProfile) {
+        $existingProfile = AffiliateProfile::where('user_id', $user->id)->first();
+        if ($existingProfile) {
             return response()->json([
                 'message' => 'আপনি ইতিমধ্যে একজন নিবন্ধিত অ্যাফিলিয়েট পার্টনার।',
-                'profile' => $user->affiliateProfile,
+                'profile' => $existingProfile,
             ]);
         }
 
@@ -111,7 +112,7 @@ class AffiliateStudentController extends Controller
     public function updatePayoutAccount(Request $request): JsonResponse
     {
         $user = $request->user();
-        $profile = $user->affiliateProfile;
+        $profile = AffiliateProfile::where('user_id', $user->id)->first();
 
         if (!$profile) {
             return response()->json(['message' => 'অ্যাফিলিয়েট প্রোফাইল পাওয়া যায়নি।'], 404);
@@ -136,7 +137,7 @@ class AffiliateStudentController extends Controller
     public function requestPayout(Request $request): JsonResponse
     {
         $user = $request->user();
-        $profile = $user->affiliateProfile;
+        $profile = AffiliateProfile::where('user_id', $user->id)->first();
 
         if (!$profile || $profile->status !== AffiliateProfile::STATUS_ACTIVE) {
             return response()->json(['message' => 'অ্যাফিলিয়েট অ্যাকাউন্টটি সক্রিয় নয়।'], 403);
@@ -187,9 +188,7 @@ class AffiliateStudentController extends Controller
             return response()->json(['valid' => false, 'message' => 'অ্যাফিলিয়েট প্রোগ্রাম বর্তমানে বন্ধ আছে।'], 400);
         }
 
-        $profile = AffiliateProfile::where('affiliate_code', $code)
-            ->where('status', AffiliateProfile::STATUS_ACTIVE)
-            ->first();
+        $profile = AffiliateProfile::findActiveByCode($code);
 
         if (!$profile) {
             return response()->json(['valid' => false, 'message' => 'রেফারেল কোডটি সঠিক নয় বা মেয়াদোত্তীর্ণ।'], 404);
@@ -204,6 +203,13 @@ class AffiliateStudentController extends Controller
             $course = Course::find($courseId);
             if ($course) {
                 $courseSetting = CourseAffiliateSetting::where('course_id', $courseId)->first();
+                if ($courseSetting && !$courseSetting->is_active) {
+                    return response()->json([
+                        'valid' => false,
+                        'message' => 'এই কোর্সের জন্য রেফারেল ডিসকাউন্ট চালু নেই।',
+                    ], 400);
+                }
+
                 if ($courseSetting && $courseSetting->is_active) {
                     $discountType = $courseSetting->discount_type;
                     $discountRate = (float) $courseSetting->discount_amount;
