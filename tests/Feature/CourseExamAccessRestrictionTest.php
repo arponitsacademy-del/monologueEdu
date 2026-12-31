@@ -224,4 +224,81 @@ class CourseExamAccessRestrictionTest extends TestCase
         $this->assertNotContains($exam->id, collect($avail->json('exams'))->pluck('id')->all());
         $this->getJson("/api/student/exams/{$exam->id}/start")->assertForbidden();
     }
+
+    public function test_my_courses_returns_most_recently_uploaded_published_lesson_for_enrolled_course(): void
+    {
+        $admin = User::factory()->create(['role' => User::ROLE_ADMIN, 'phone' => '01700000010']);
+        $student = User::factory()->create(['role' => User::ROLE_STUDENT, 'phone' => '01799999992']);
+
+        $courseA = $this->createCourse($admin, 'Biology Batch', 'biology-batch');
+        $courseB = $this->createCourse($admin, 'Other Course', 'other-course');
+
+        Enrollment::create([
+            'user_id' => $student->id,
+            'course_id' => $courseA->id,
+            'status' => Enrollment::STATUS_ACTIVE,
+        ]);
+
+        $sectionA = \App\Models\CourseSection::create([
+            'course_id' => $courseA->id,
+            'title' => 'Chapter 1',
+            'sort_order' => 1,
+        ]);
+
+        // Older lesson
+        $oldLesson = \App\Models\Lesson::create([
+            'course_id' => $courseA->id,
+            'section_id' => $sectionA->id,
+            'title' => 'Lecture 01 - Old Class',
+            'slug' => 'lecture-01-old',
+            'status' => 'published',
+            'sort_order' => 1,
+        ]);
+        $oldLesson->timestamps = false;
+        $oldLesson->created_at = now()->subDays(3);
+        $oldLesson->save();
+
+        // Latest uploaded published lesson
+        $latestLesson = \App\Models\Lesson::create([
+            'course_id' => $courseA->id,
+            'section_id' => $sectionA->id,
+            'title' => 'Lecture 02 - Latest Uploaded Class',
+            'slug' => 'lecture-02-latest',
+            'status' => 'published',
+            'sort_order' => 2,
+        ]);
+        $latestLesson->timestamps = false;
+        $latestLesson->created_at = now()->subHour();
+        $latestLesson->save();
+
+        // Newer draft lesson (must be ignored)
+        $draftLesson = \App\Models\Lesson::create([
+            'course_id' => $courseA->id,
+            'section_id' => $sectionA->id,
+            'title' => 'Lecture 03 - Unpublished Draft',
+            'slug' => 'lecture-03-draft',
+            'status' => 'draft',
+            'sort_order' => 3,
+        ]);
+        $draftLesson->timestamps = false;
+        $draftLesson->created_at = now();
+        $draftLesson->save();
+
+        // Lesson in another course (student not enrolled)
+        \App\Models\Lesson::create([
+            'course_id' => $courseB->id,
+            'title' => 'Other Course Class',
+            'slug' => 'other-course-class',
+            'status' => 'published',
+            'sort_order' => 1,
+        ]);
+
+        Sanctum::actingAs($student);
+        $res = $this->getJson('/api/student/my-courses')->assertOk();
+
+        $this->assertCount(1, $res->json());
+        $res->assertJsonPath('0.course.id', $courseA->id)
+            ->assertJsonPath('0.latest_lesson_id', $latestLesson->id)
+            ->assertJsonPath('0.latest_lesson.title', 'Lecture 02 - Latest Uploaded Class');
+    }
 }

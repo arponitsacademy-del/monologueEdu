@@ -87,15 +87,30 @@ export const StudentDashboardPage: React.FC = () => {
     }
 
     const totalEnrolled = coursesData.length;
-    const recentCourse = coursesData[0];
-    const continueUrl = recentCourse?.last_lesson_id 
-        ? `/learning/${recentCourse.course.id}/lessons/${recentCourse.last_lesson_id}` 
-        : recentCourse?.course?.slug 
-            ? `/courses/${recentCourse.course.slug}` 
+
+    // Pick the enrolled course that has the most recently uploaded class (lesson)
+    const coursesWithLatestLesson = coursesData.filter((item) => Boolean(item?.latest_lesson?.id));
+    const recentCourse = coursesWithLatestLesson.length > 0
+        ? [...coursesWithLatestLesson].sort((a, b) => {
+            const timeA = a.latest_lesson?.created_at ? new Date(a.latest_lesson.created_at).getTime() : 0;
+            const timeB = b.latest_lesson?.created_at ? new Date(b.latest_lesson.created_at).getTime() : 0;
+            if (timeB !== timeA) return timeB - timeA;
+            return Number(b.latest_lesson?.id || 0) - Number(a.latest_lesson?.id || 0);
+        })[0]
+        : coursesData[0];
+
+    const latestLesson = recentCourse?.latest_lesson || recentCourse?.last_lesson || null;
+    const latestLessonId = latestLesson?.id || recentCourse?.latest_lesson_id || recentCourse?.last_lesson_id || null;
+
+    const continueUrl = recentCourse?.course?.id && latestLessonId
+        ? `/learning/${recentCourse.course.id}/lessons/${latestLessonId}`
+        : recentCourse?.course?.slug
+            ? `/courses/${recentCourse.course.slug}`
             : '/courses';
 
-    const recentCourseTitle = recentCourse?.course?.title || 'SSC 26 Free Crash Course';
-    const recentLessonTitle = recentCourse?.last_lesson?.title || 'লেকচার -০১ | বাংলা ব্যাকরণ (সমাস)';
+    const recentCourseTitle = recentCourse?.course?.title || 'এখনো কোনো কোর্সে এনরোল করা হয়নি';
+    const recentLessonTitle = latestLesson?.title
+        || (recentCourse?.course ? 'এই কোর্সে এখনো কোনো ক্লাস আপলোড করা হয়নি' : 'আপনার পছন্দের কোর্স বেছে নিন');
     const progressPercent = recentCourse?.progress_percentage || 0;
 
     return (
@@ -134,7 +149,7 @@ export const StudentDashboardPage: React.FC = () => {
 
             {/* Hero Cards: Continue Learning & Upcoming Class */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-                {/* Left Card: Continue Class / Latest Lecture */}
+                {/* Left Card: Latest Uploaded Class */}
                 <div className="lg:col-span-7 bg-white rounded-3xl p-5 border border-slate-200/80 shadow-xs flex flex-col sm:flex-row items-center gap-5">
                     {/* Video Thumbnail */}
                     <Link
@@ -149,11 +164,13 @@ export const StudentDashboardPage: React.FC = () => {
                             />
                         ) : (
                             <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-sky-600/40 via-slate-900 to-sky-950 flex flex-col items-center justify-center p-3 text-center">
-                                <span className="text-[10px] font-bold text-sky-400 uppercase tracking-widest">
-                                    বাংলা ব্যাকরণ
+                                <span className="text-[10px] font-bold text-sky-400 uppercase tracking-widest line-clamp-1">
+                                    {recentCourse?.course ? 'লেটেস্ট ক্লাস' : 'Monologue Edu'}
                                 </span>
-                                <span className="text-xl font-black text-white mt-1">সমাস</span>
-                                <span className="text-[10px] text-sky-200/80">ভিডিও ক্লাস</span>
+                                <span className="text-sm font-black text-white mt-1 line-clamp-2">
+                                    {latestLesson?.title || recentCourseTitle}
+                                </span>
+                                <span className="text-[10px] text-sky-200/80 mt-0.5">ভিডিও ক্লাস</span>
                             </div>
                         )}
 
@@ -173,7 +190,7 @@ export const StudentDashboardPage: React.FC = () => {
                         <h3 className="font-extrabold text-slate-900 text-sm sm:text-base leading-snug line-clamp-1">
                             {recentCourseTitle}
                         </h3>
-                        <p className="text-xs text-slate-600 line-clamp-1">
+                        <p className="text-xs text-slate-600 line-clamp-2">
                             {recentLessonTitle}
                         </p>
 
@@ -196,7 +213,7 @@ export const StudentDashboardPage: React.FC = () => {
                                 to={continueUrl}
                                 className="inline-flex items-center gap-2 px-5 py-2 bg-gradient-to-r from-sky-500 via-sky-600 to-sky-700 hover:from-sky-600 hover:to-sky-800 text-white font-bold text-xs rounded-full transition-all shadow-md shadow-sky-600/20"
                             >
-                                <span>শুরু করো</span>
+                                <span>{latestLessonId ? 'ক্লাস দেখুন' : recentCourse?.course ? 'কোর্সে যান' : 'কোর্স ব্রাউজ করুন'}</span>
                                 <ArrowRight className="w-3.5 h-3.5" />
                             </Link>
                         </div>

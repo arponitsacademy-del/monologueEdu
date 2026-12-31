@@ -74,49 +74,76 @@ class EnrollmentController extends Controller
                   ->withCount('lessons');
             }])
             ->where('status', Enrollment::STATUS_ACTIVE)
+            ->where(function ($q) {
+                $q->whereNull('expires_at')
+                  ->orWhere('expires_at', '>', now());
+            })
             ->latest('enrolled_at')
             ->get();
 
-        $coursesData = $enrollments->map(function ($enrollment) use ($user) {
-            $course = $enrollment->course;
-            $totalLessons = $course->lessons_count;
+        $coursesData = $enrollments
+            ->filter(fn ($enrollment) => $enrollment->course !== null)
+            ->map(function ($enrollment) use ($user) {
+                $course = $enrollment->course;
+                $totalLessons = $course->lessons_count;
 
-            $completedCount = LessonProgress::where('user_id', $user->id)
-                ->where('course_id', $course->id)
-                ->where('is_completed', true)
-                ->count();
+                $completedCount = LessonProgress::where('user_id', $user->id)
+                    ->where('course_id', $course->id)
+                    ->where('is_completed', true)
+                    ->count();
 
-            $percentage = $totalLessons > 0 ? (int) round(($completedCount / $totalLessons) * 100) : 0;
+                $percentage = $totalLessons > 0 ? (int) round(($completedCount / $totalLessons) * 100) : 0;
 
-            $lastAccessed = LessonProgress::where('user_id', $user->id)
-                ->where('course_id', $course->id)
-                ->latest('last_accessed_at')
-                ->first();
+                $lastAccessed = LessonProgress::where('user_id', $user->id)
+                    ->where('course_id', $course->id)
+                    ->latest('last_accessed_at')
+                    ->first();
 
-            $pilot = $course->nexpilot;
-            $hasActivePilot = (bool) ($pilot && $pilot->is_active);
-            $pilotPrice = $pilot ? (float) $pilot->price : 0;
-            $hasPilotAccess = (bool) (
-                $user->isAdmin() ||
-                $user->isTeacher() ||
-                ($hasActivePilot && ($pilotPrice <= 0 || $enrollment->has_nexpilot))
-            );
+                // Most recently uploaded published class (lesson) in this course
+                $latestLesson = Lesson::where('course_id', $course->id)
+                    ->where(function ($q) {
+                        $q->whereNull('status')
+                          ->orWhere('status', 'published');
+                    })
+                    ->orderByDesc('created_at')
+                    ->orderByDesc('id')
+                    ->first(['id', 'course_id', 'section_id', 'title', 'duration_minutes', 'created_at']);
 
-            return [
-                'course' => $course,
-                'access_key' => $enrollment->getOrGenerateAccessKey(),
-                'enrolled_at' => $enrollment->enrolled_at,
-                'total_lessons' => $totalLessons,
-                'completed_lessons' => $completedCount,
-                'progress_percentage' => $percentage,
-                'last_lesson_id' => $lastAccessed ? $lastAccessed->lesson_id : optional($course->lessons()->first())->id,
-                'has_nexpilot' => $hasPilotAccess,
-                'nexpilot_id' => $pilot ? $pilot->id : null,
-                'has_active_pilot' => $hasActivePilot,
-                'pilot_price' => $pilotPrice,
-                'pilot_title' => $pilot ? $pilot->title : null,
-            ];
-        });
+                $latestLessonPayload = $latestLesson ? [
+                    'id' => $latestLesson->id,
+                    'title' => $latestLesson->title,
+                    'duration_minutes' => (int) ($latestLesson->duration_minutes ?? 0),
+                    'created_at' => $latestLesson->created_at ? $latestLesson->created_at->toISOString() : null,
+                ] : null;
+
+                $pilot = $course->nexpilot;
+                $hasActivePilot = (bool) ($pilot && $pilot->is_active);
+                $pilotPrice = $pilot ? (float) $pilot->price : 0;
+                $hasPilotAccess = (bool) (
+                    $user->isAdmin() ||
+                    $user->isTeacher() ||
+                    ($hasActivePilot && ($pilotPrice <= 0 || $enrollment->has_nexpilot))
+                );
+
+                return [
+                    'course' => $course,
+                    'access_key' => $enrollment->getOrGenerateAccessKey(),
+                    'enrolled_at' => $enrollment->enrolled_at,
+                    'total_lessons' => $totalLessons,
+                    'completed_lessons' => $completedCount,
+                    'progress_percentage' => $percentage,
+                    'last_lesson_id' => $lastAccessed ? $lastAccessed->lesson_id : ($latestLesson?->id ?? optional($course->lessons()->first())->id),
+                    'last_lesson' => $latestLessonPayload,
+                    'latest_lesson_id' => $latestLesson?->id,
+                    'latest_lesson' => $latestLessonPayload,
+                    'has_nexpilot' => $hasPilotAccess,
+                    'nexpilot_id' => $pilot ? $pilot->id : null,
+                    'has_active_pilot' => $hasActivePilot,
+                    'pilot_price' => $pilotPrice,
+                    'pilot_title' => $pilot ? $pilot->title : null,
+                ];
+            })
+            ->values();
 
         return response()->json($coursesData);
     }
