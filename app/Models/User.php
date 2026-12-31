@@ -24,12 +24,20 @@ class User extends Authenticatable
     public const STATUS_ACTIVE = 'active';
     public const STATUS_INACTIVE = 'inactive';
 
+    protected static bool $profileColumnsChecked = false;
+
     protected $fillable = [
         'name',
         'phone',
         'phone_verified_at',
         'registration_number',
         'email',
+        'date_of_birth',
+        'father_name',
+        'mother_name',
+        'father_phone',
+        'mother_phone',
+        'secondary_phone',
         'password',
         'role',
         'custom_role_id',
@@ -52,8 +60,47 @@ class User extends Authenticatable
         return [
             'email_verified_at' => 'datetime',
             'phone_verified_at' => 'datetime',
+            'date_of_birth' => 'date:Y-m-d',
             'password' => 'hashed',
         ];
+    }
+
+    /**
+     * Self-healing schema check so production environments automatically have profile fields.
+     */
+    public static function ensureProfileColumnsExist(): void
+    {
+        if (static::$profileColumnsChecked) {
+            return;
+        }
+
+        try {
+            if (Schema::hasTable('users')) {
+                Schema::table('users', function (Blueprint $table) {
+                    if (! Schema::hasColumn('users', 'date_of_birth')) {
+                        $table->date('date_of_birth')->nullable()->after('email');
+                    }
+                    if (! Schema::hasColumn('users', 'father_name')) {
+                        $table->string('father_name')->nullable()->after('date_of_birth');
+                    }
+                    if (! Schema::hasColumn('users', 'mother_name')) {
+                        $table->string('mother_name')->nullable()->after('father_name');
+                    }
+                    if (! Schema::hasColumn('users', 'father_phone')) {
+                        $table->string('father_phone', 30)->nullable()->after('mother_name');
+                    }
+                    if (! Schema::hasColumn('users', 'mother_phone')) {
+                        $table->string('mother_phone', 30)->nullable()->after('father_phone');
+                    }
+                    if (! Schema::hasColumn('users', 'secondary_phone')) {
+                        $table->string('secondary_phone', 30)->nullable()->after('mother_phone');
+                    }
+                });
+            }
+            static::$profileColumnsChecked = true;
+        } catch (\Throwable $e) {
+            // Ignore in read-only or early bootstrap contexts
+        }
     }
 
     public static function booted(): void

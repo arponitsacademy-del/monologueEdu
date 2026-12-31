@@ -141,6 +141,40 @@ class AuthController extends Controller
         return $plainToken;
     }
 
+    /**
+     * Format user payload consistently across auth & profile endpoints.
+     */
+    protected function formatUserPayload(User $user, bool $includeCounts = false): array
+    {
+        User::ensureProfileColumnsExist();
+
+        $payload = [
+            'id' => $user->id,
+            'name' => $user->name,
+            'phone' => $user->phone,
+            'phone_verified_at' => $user->phone_verified_at,
+            'registration_number' => $user->registration_number,
+            'email' => $user->email,
+            'date_of_birth' => $user->date_of_birth ? $user->date_of_birth->format('Y-m-d') : null,
+            'father_name' => $user->father_name,
+            'mother_name' => $user->mother_name,
+            'father_phone' => $user->father_phone,
+            'mother_phone' => $user->mother_phone,
+            'secondary_phone' => $user->secondary_phone,
+            'role' => $user->role,
+            'custom_role_id' => $user->custom_role_id,
+            'custom_role' => $user->customRole,
+            'status' => $user->status,
+        ];
+
+        if ($includeCounts) {
+            $payload['enrolled_courses_count'] = $user->enrolledCourses()->count();
+            $payload['unread_notifications_count'] = $user->unreadNotifications()->count();
+        }
+
+        return $payload;
+    }
+
     public function login(Request $request): JsonResponse
     {
         $validated = $request->validate([
@@ -208,18 +242,7 @@ class AuthController extends Controller
         return response()->json([
             'message' => 'সফলভাবে লগইন হয়েছে।',
             'token' => $token,
-            'user' => [
-                'id' => $user->id,
-                'name' => $user->name,
-                'phone' => $user->phone,
-                'phone_verified_at' => $user->phone_verified_at,
-                'registration_number' => $user->registration_number,
-                'email' => $user->email,
-                'role' => $user->role,
-                'custom_role_id' => $user->custom_role_id,
-                'custom_role' => $user->customRole,
-                'status' => $user->status,
-            ],
+            'user' => $this->formatUserPayload($user),
         ]);
     }
 
@@ -313,20 +336,7 @@ class AuthController extends Controller
         $user = $request->user();
 
         return response()->json([
-            'user' => [
-                'id' => $user->id,
-                'name' => $user->name,
-                'phone' => $user->phone,
-                'phone_verified_at' => $user->phone_verified_at,
-                'registration_number' => $user->registration_number,
-                'email' => $user->email,
-                'role' => $user->role,
-                'custom_role_id' => $user->custom_role_id,
-                'custom_role' => $user->customRole,
-                'status' => $user->status,
-                'enrolled_courses_count' => $user->enrolledCourses()->count(),
-                'unread_notifications_count' => $user->unreadNotifications()->count(),
-            ],
+            'user' => $this->formatUserPayload($user, includeCounts: true),
         ]);
     }
 
@@ -562,34 +572,112 @@ class AuthController extends Controller
     }
 
     /**
-     * USER PROFILE: Update profile details
+     * USER PROFILE: Update profile details (with one-time permanent lock on father_phone & mother_phone)
      */
     public function updateProfile(Request $request): JsonResponse
     {
+        User::ensureProfileColumnsExist();
         $user = $request->user();
 
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'email' => ['required', 'email', 'max:255', Rule::unique('users', 'email')->ignore($user->id)],
+            'date_of_birth' => ['nullable', 'date', 'before_or_equal:today'],
+            'father_name' => ['nullable', 'string', 'max:255'],
+            'mother_name' => ['nullable', 'string', 'max:255'],
+            'father_phone' => ['nullable', 'string', 'max:30'],
+            'mother_phone' => ['nullable', 'string', 'max:30'],
+            'secondary_phone' => ['nullable', 'string', 'max:30'],
         ]);
 
-        $user->update([
-            'name' => $validated['name'],
-            'email' => $validated['email'],
-        ]);
+        $updateData = [
+            'name' => trim($validated['name']),
+            'email' => strtolower(trim($validated['email'])),
+        ];
+
+        if ($request->exists('date_of_birth')) {
+            $updateData['date_of_birth'] = $validated['date_of_birth'] ?: null;
+        }
+        if ($request->exists('father_name')) {
+            $updateData['father_name'] = isset($validated['father_name']) && trim($validated['father_name']) !== ''
+                ? trim($validated['father_name'])
+                : null;
+        }
+        if ($request->exists('mother_name')) {
+            $updateData['mother_name'] = isset($validated['mother_name']) && trim($validated['mother_name']) !== ''
+                ? trim($validated['mother_name'])
+                : null;
+        }
+
+        // Father's phone: permanently locked once set
+        if (! empty($user->father_phone)) {
+            if ($request->exists('father_phone')) {
+                $incomingRaw = trim((string) ($request->input('father_phone') ?? ''));
+                $incomingNormalized = $incomingRaw !== '' ? User::normalizePhone($incomingRaw) : null;
+                if ($incomingNormalized !== $user->father_phone) {
+                    return response()->json([
+                        'message' => 'বাবার মোবাইল নম্বর একবার সেট করা হলে আর পরিবর্তন করা যাবে না।',
+                        'errors' => ['father_phone' => ['বাবার মোবাইল নম্বর একবার সেট করা হলে আর পরিবর্তন করা যাবে না।']],
+                    ], 422);
+                }
+            }
+        } elseif ($request->filled('father_phone')) {
+            $normalizedFather = User::normalizePhone($request->input('father_phone'));
+            if (! $normalizedFather || ! User::isValidPhoneNumber($normalizedFather)) {
+                return response()->json([
+                    'message' => 'বাবার সঠিক বাংলাদেশি মোবাইল নম্বর দিন (যেমন: 017xxxxxxxx)।',
+                    'errors' => ['father_phone' => ['সঠিক বাংলাদেশি মোবাইল নম্বর দিন।']],
+                ], 422);
+            }
+            $updateData['father_phone'] = $normalizedFather;
+        }
+
+        // Mother's phone: permanently locked once set
+        if (! empty($user->mother_phone)) {
+            if ($request->exists('mother_phone')) {
+                $incomingRaw = trim((string) ($request->input('mother_phone') ?? ''));
+                $incomingNormalized = $incomingRaw !== '' ? User::normalizePhone($incomingRaw) : null;
+                if ($incomingNormalized !== $user->mother_phone) {
+                    return response()->json([
+                        'message' => 'মায়ের মোবাইল নম্বর একবার সেট করা হলে আর পরিবর্তন করা যাবে না।',
+                        'errors' => ['mother_phone' => ['মায়ের মোবাইল নম্বর একবার সেট করা হলে আর পরিবর্তন করা যাবে না।']],
+                    ], 422);
+                }
+            }
+        } elseif ($request->filled('mother_phone')) {
+            $normalizedMother = User::normalizePhone($request->input('mother_phone'));
+            if (! $normalizedMother || ! User::isValidPhoneNumber($normalizedMother)) {
+                return response()->json([
+                    'message' => 'মায়ের সঠিক বাংলাদেশি মোবাইল নম্বর দিন (যেমন: 017xxxxxxxx)।',
+                    'errors' => ['mother_phone' => ['সঠিক বাংলাদেশি মোবাইল নম্বর দিন।']],
+                ], 422);
+            }
+            $updateData['mother_phone'] = $normalizedMother;
+        }
+
+        // Secondary phone: optional and editable by student anytime
+        if ($request->exists('secondary_phone')) {
+            $secondaryRaw = trim((string) ($request->input('secondary_phone') ?? ''));
+            if ($secondaryRaw === '') {
+                $updateData['secondary_phone'] = null;
+            } else {
+                $normalizedSecondary = User::normalizePhone($secondaryRaw);
+                if (! $normalizedSecondary || ! User::isValidPhoneNumber($normalizedSecondary)) {
+                    return response()->json([
+                        'message' => 'সঠিক সেকেন্ডারি বাংলাদেশি মোবাইল নম্বর দিন (যেমন: 017xxxxxxxx)।',
+                        'errors' => ['secondary_phone' => ['সঠিক বাংলাদেশি মোবাইল নম্বর দিন।']],
+                    ], 422);
+                }
+                $updateData['secondary_phone'] = $normalizedSecondary;
+            }
+        }
+
+        $user->update($updateData);
+        $user->refresh();
 
         return response()->json([
             'message' => 'প্রোফাইল তথ্য সফলভাবে আপডেট হয়েছে।',
-            'user' => [
-                'id' => $user->id,
-                'name' => $user->name,
-                'phone' => $user->phone,
-                'phone_verified_at' => $user->phone_verified_at,
-                'registration_number' => $user->registration_number,
-                'email' => $user->email,
-                'role' => $user->role,
-                'status' => $user->status,
-            ],
+            'user' => $this->formatUserPayload($user, includeCounts: true),
         ]);
     }
 

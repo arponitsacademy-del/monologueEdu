@@ -57,9 +57,18 @@ export const StudentSettingsPage: React.FC<StudentSettingsPageProps> = ({ defaul
     // Profile form state
     const [name, setName] = useState(user?.name || '');
     const [email, setEmail] = useState(user?.email || '');
+    const [dateOfBirth, setDateOfBirth] = useState(user?.date_of_birth ? user.date_of_birth.substring(0, 10) : '');
+    const [fatherName, setFatherName] = useState(user?.father_name || '');
+    const [motherName, setMotherName] = useState(user?.mother_name || '');
+    const [fatherPhone, setFatherPhone] = useState(user?.father_phone || '');
+    const [motherPhone, setMotherPhone] = useState(user?.mother_phone || '');
+    const [secondaryPhone, setSecondaryPhone] = useState(user?.secondary_phone || '');
     const [profileLoading, setProfileLoading] = useState(false);
     const [profileSuccessMsg, setProfileSuccessMsg] = useState('');
     const [profileErrorMsg, setProfileErrorMsg] = useState('');
+
+    const isFatherPhoneLocked = Boolean(user?.father_phone && user.father_phone.trim() !== '');
+    const isMotherPhoneLocked = Boolean(user?.mother_phone && user.mother_phone.trim() !== '');
 
     // Password form state
     const [currentPassword, setCurrentPassword] = useState('');
@@ -76,6 +85,12 @@ export const StudentSettingsPage: React.FC<StudentSettingsPageProps> = ({ defaul
         if (user) {
             setName(user.name || '');
             setEmail(user.email || '');
+            setDateOfBirth(user.date_of_birth ? user.date_of_birth.substring(0, 10) : '');
+            setFatherName(user.father_name || '');
+            setMotherName(user.mother_name || '');
+            setFatherPhone(user.father_phone || '');
+            setMotherPhone(user.mother_phone || '');
+            setSecondaryPhone(user.secondary_phone || '');
         }
     }, [user]);
 
@@ -143,16 +158,31 @@ export const StudentSettingsPage: React.FC<StudentSettingsPageProps> = ({ defaul
         setProfileErrorMsg('');
 
         try {
-            const { data } = await apiClient.put('/user/profile', {
+            const payload: Record<string, any> = {
                 name,
-                email
-            });
+                email,
+                date_of_birth: dateOfBirth || null,
+                father_name: fatherName.trim() || null,
+                mother_name: motherName.trim() || null,
+                secondary_phone: secondaryPhone.trim() || null,
+            };
+
+            if (!isFatherPhoneLocked && fatherPhone.trim() !== '') {
+                payload.father_phone = fatherPhone.trim();
+            }
+            if (!isMotherPhoneLocked && motherPhone.trim() !== '') {
+                payload.mother_phone = motherPhone.trim();
+            }
+
+            const { data } = await apiClient.put('/user/profile', payload);
             setProfileSuccessMsg(data.message || 'প্রোফাইল সফলভাবে আপডেট হয়েছে!');
             if (updateUser && data.user) {
                 updateUser(data.user);
             }
         } catch (err: any) {
-            const msg = err.response?.data?.message || 'প্রোফাইল আপডেট ব্যর্থ হয়েছে। তথ্য যাচাই করুন।';
+            const errors = err.response?.data?.errors;
+            const firstFieldErr = errors ? Object.values(errors).flat()[0] : null;
+            const msg = (typeof firstFieldErr === 'string' && firstFieldErr) || err.response?.data?.message || 'প্রোফাইল আপডেট ব্যর্থ হয়েছে। তথ্য যাচাই করুন।';
             setProfileErrorMsg(msg);
         } finally {
             setProfileLoading(false);
@@ -441,8 +471,8 @@ export const StudentSettingsPage: React.FC<StudentSettingsPageProps> = ({ defaul
             {activeView === 'profile' && (
                 <div className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-200/80 shadow-xs space-y-6">
                     <div>
-                        <h3 className="text-base font-black text-slate-900">ব্যক্তিগত তথ্য</h3>
-                        <p className="text-xs text-slate-500">আপনার নাম ও ইমেইল ঠিকানা আপডেট করুন</p>
+                        <h3 className="text-base font-black text-slate-900">ব্যক্তিগত ও অভিভাবকের তথ্য</h3>
+                        <p className="text-xs text-slate-500">আপনার ব্যক্তিগত তথ্য, জন্ম তারিখ, সেকেন্ডারি মোবাইল নম্বর এবং অভিভাবকের তথ্য পূরণ ও আপডেট করুন</p>
                     </div>
 
                     {profileSuccessMsg && (
@@ -458,77 +488,228 @@ export const StudentSettingsPage: React.FC<StudentSettingsPageProps> = ({ defaul
                         </div>
                     )}
 
-                    <form onSubmit={handleUpdateProfile} className="space-y-4 max-w-xl">
-                        <div>
-                            <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                                পূর্ণ নাম
-                            </label>
-                            <input
-                                type="text"
-                                required
-                                value={name}
-                                onChange={(e) => setName(e.target.value)}
-                                className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm font-medium focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 focus:outline-hidden transition-all"
-                                placeholder="আপনার নাম লিখুন"
-                            />
-                        </div>
-
-                        {/* Auto-Generated Registration Number */}
-                        <div>
-                            <label className="block text-xs font-bold text-slate-700 mb-1.5 flex items-center justify-between">
-                                <span>রেজিস্ট্রেশন নম্বর (স্টুডেন্ট আইডি)</span>
-                                <span className="text-[10px] font-bold text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded-md border border-indigo-200">
-                                    অটো-জেনারেটেড
-                                </span>
-                            </label>
-                            <div className="relative">
+                    <form onSubmit={handleUpdateProfile} className="space-y-6 max-w-3xl">
+                        {/* Section 1: Basic & Personal Information */}
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <div>
+                                <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                                    পূর্ণ নাম <span className="text-rose-500">*</span>
+                                </label>
                                 <input
                                     type="text"
-                                    disabled
-                                    value={user?.registration_number || 'লোড হচ্ছে...'}
-                                    className="w-full px-4 py-2.5 rounded-xl border border-indigo-200 bg-indigo-50/40 text-indigo-900 font-mono font-bold text-sm cursor-not-allowed select-all"
+                                    required
+                                    value={name}
+                                    onChange={(e) => setName(e.target.value)}
+                                    className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm font-medium focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 focus:outline-hidden transition-all"
+                                    placeholder="আপনার নাম লিখুন"
                                 />
-                                <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] font-bold text-indigo-700 bg-indigo-100 px-2.5 py-0.5 rounded-md">
-                                    স্থায়ী আইডি
-                                </span>
                             </div>
-                            <p className="text-[11px] text-slate-400 mt-1">
-                                এই ইউনিক রেজিস্ট্রেশন নম্বরটি আপনার প্রতিটি কোর্স, লাইভ ক্লাস, পরীক্ষা ও সার্টিফিকেটের জন্য স্থায়ী স্টুডেন্ট আইডি হিসেবে ব্যবহৃত হবে।
-                            </p>
-                        </div>
 
-                        <div>
-                            <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                                মোবাইল নম্বর (স্থায়ী)
-                            </label>
-                            <div className="relative">
+                            <div>
+                                <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                                    জন্ম তারিখ (Date of Birth)
+                                </label>
                                 <input
-                                    type="text"
-                                    disabled
-                                    value={user?.phone || ''}
-                                    className="w-full px-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-slate-500 text-sm font-medium cursor-not-allowed"
+                                    type="date"
+                                    max={new Date().toISOString().split('T')[0]}
+                                    value={dateOfBirth}
+                                    onChange={(e) => setDateOfBirth(e.target.value)}
+                                    className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm font-medium focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 focus:outline-hidden transition-all"
                                 />
-                                <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] font-bold text-slate-400 bg-slate-200 px-2 py-0.5 rounded-md">
-                                    পরিবর্তনযোগ্য নয়
-                                </span>
                             </div>
-                            <p className="text-[11px] text-slate-400 mt-1">
-                                মোবাইল নম্বরটি আপনার মূল একাউন্ট আইডি হিসেবে ব্যবহৃত হয় বিধায় এটি পরিবর্তন করা যাবে না।
-                            </p>
+
+                            <div>
+                                <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                                    ইমেইল ঠিকানা <span className="text-rose-500">*</span>
+                                </label>
+                                <input
+                                    type="email"
+                                    required
+                                    value={email}
+                                    onChange={(e) => setEmail(e.target.value)}
+                                    className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm font-medium focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 focus:outline-hidden transition-all"
+                                    placeholder="yourname@gmail.com"
+                                />
+                            </div>
+
+                            {/* Auto-Generated Registration Number */}
+                            <div>
+                                <label className="block text-xs font-bold text-slate-700 mb-1.5 flex items-center justify-between">
+                                    <span>রেজিস্ট্রেশন নম্বর (স্টুডেন্ট আইডি)</span>
+                                    <span className="text-[10px] font-bold text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded-md border border-indigo-200">
+                                        অটো-জেনারেটেড
+                                    </span>
+                                </label>
+                                <div className="relative">
+                                    <input
+                                        type="text"
+                                        disabled
+                                        value={user?.registration_number || 'লোড হচ্ছে...'}
+                                        className="w-full px-4 py-2.5 rounded-xl border border-indigo-200 bg-indigo-50/40 text-indigo-900 font-mono font-bold text-sm cursor-not-allowed select-all"
+                                    />
+                                    <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] font-bold text-indigo-700 bg-indigo-100 px-2.5 py-0.5 rounded-md">
+                                        স্থায়ী আইডি
+                                    </span>
+                                </div>
+                            </div>
+
+                            <div>
+                                <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                                    মূল মোবাইল নম্বর (স্থায়ী)
+                                </label>
+                                <div className="relative">
+                                    <input
+                                        type="text"
+                                        disabled
+                                        value={user?.phone || ''}
+                                        className="w-full px-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-slate-500 text-sm font-medium cursor-not-allowed"
+                                    />
+                                    <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] font-bold text-slate-400 bg-slate-200 px-2 py-0.5 rounded-md">
+                                        পরিবর্তনযোগ্য নয়
+                                    </span>
+                                </div>
+                                <p className="text-[11px] text-slate-400 mt-1">
+                                    মূল একাউন্ট আইডি হিসেবে ব্যবহৃত হয় বিধায় এটি পরিবর্তন করা যাবে না।
+                                </p>
+                            </div>
+
+                            <div>
+                                <label className="block text-xs font-bold text-slate-700 mb-1.5 flex items-center justify-between">
+                                    <span>সেকেন্ডারি মোবাইল নম্বর (ঐচ্ছিক)</span>
+                                    <span className="text-[10px] font-bold text-sky-600 bg-sky-50 px-2 py-0.5 rounded-md border border-sky-200">
+                                        বিকল্প নম্বর
+                                    </span>
+                                </label>
+                                <input
+                                    type="tel"
+                                    value={secondaryPhone}
+                                    onChange={(e) => setSecondaryPhone(e.target.value)}
+                                    className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm font-medium focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 focus:outline-hidden transition-all"
+                                    placeholder="01XXXXXXXXX (বিকল্প মোবাইল নম্বর)"
+                                />
+                                <p className="text-[11px] text-slate-400 mt-1">
+                                    আপনি চাইলে আপনার একটি বিকল্প/সেকেন্ডারি মোবাইল নম্বর এখানে যুক্ত বা পরিবর্তন করতে পারবেন।
+                                </p>
+                            </div>
                         </div>
 
-                        <div>
-                            <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                                ইমেইল ঠিকানা
-                            </label>
-                            <input
-                                type="email"
-                                required
-                                value={email}
-                                onChange={(e) => setEmail(e.target.value)}
-                                className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm font-medium focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 focus:outline-hidden transition-all"
-                                placeholder="yourname@gmail.com"
-                            />
+                        {/* Section 2: Parents / Guardian Information */}
+                        <div className="pt-5 border-t border-slate-100 space-y-4">
+                            <div>
+                                <h4 className="text-sm font-black text-slate-900">অভিভাবকের তথ্য (Parents Information)</h4>
+                                <p className="text-xs text-slate-500 mt-0.5">
+                                    আপনার বাবা ও মায়ের নাম এবং মোবাইল নম্বর যুক্ত করুন
+                                </p>
+                            </div>
+
+                            {(!isFatherPhoneLocked || !isMotherPhoneLocked) && (
+                                <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-semibold flex items-start gap-2.5">
+                                    <Lock className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                                    <span>
+                                        সতর্কতা: বাবার মোবাইল নম্বর এবং মায়ের মোবাইল নম্বর একবার সংরক্ষণ করলে সেটি স্থায়ীভাবে লক হয়ে যাবে — পরবর্তীতে আর পরিবর্তন করা যাবে না। অনুগ্রহ করে সঠিক নম্বর যাচাই করে সেভ করুন।
+                                    </span>
+                                </div>
+                            )}
+
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                <div>
+                                    <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                                        বাবার নাম (Father's Name)
+                                    </label>
+                                    <input
+                                        type="text"
+                                        value={fatherName}
+                                        onChange={(e) => setFatherName(e.target.value)}
+                                        className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm font-medium focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 focus:outline-hidden transition-all"
+                                        placeholder="বাবার পূর্ণ নাম লিখুন"
+                                    />
+                                </div>
+
+                                <div>
+                                    <label className="block text-xs font-bold text-slate-700 mb-1.5 flex items-center justify-between">
+                                        <span>বাবার মোবাইল নম্বর (Father's Phone)</span>
+                                        {isFatherPhoneLocked && (
+                                            <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200">
+                                                <Lock className="w-2.5 h-2.5" />
+                                                লকড
+                                            </span>
+                                        )}
+                                    </label>
+                                    <div className="relative">
+                                        <input
+                                            type="tel"
+                                            disabled={isFatherPhoneLocked}
+                                            value={fatherPhone}
+                                            onChange={(e) => setFatherPhone(e.target.value)}
+                                            className={`w-full px-4 py-2.5 rounded-xl border text-sm font-medium transition-all ${
+                                                isFatherPhoneLocked
+                                                    ? 'border-slate-200 bg-slate-50 text-slate-500 cursor-not-allowed pr-28'
+                                                    : 'border-slate-200 focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 focus:outline-hidden'
+                                            }`}
+                                            placeholder="01XXXXXXXXX"
+                                        />
+                                        {isFatherPhoneLocked && (
+                                            <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] font-bold text-slate-500 bg-slate-200 px-2 py-0.5 rounded-md">
+                                                পরিবর্তনযোগ্য নয়
+                                            </span>
+                                        )}
+                                    </div>
+                                    <p className="text-[11px] text-slate-400 mt-1">
+                                        {isFatherPhoneLocked
+                                            ? 'বাবার মোবাইল নম্বর সংরক্ষিত ও লক করা আছে; এটি আর পরিবর্তন করা যাবে না।'
+                                            : 'একবার সেভ করলে এই নম্বরটি স্থায়ীভাবে লক হয়ে যাবে।'}
+                                    </p>
+                                </div>
+
+                                <div>
+                                    <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                                        মায়ের নাম (Mother's Name)
+                                    </label>
+                                    <input
+                                        type="text"
+                                        value={motherName}
+                                        onChange={(e) => setMotherName(e.target.value)}
+                                        className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm font-medium focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 focus:outline-hidden transition-all"
+                                        placeholder="মায়ের পূর্ণ নাম লিখুন"
+                                    />
+                                </div>
+
+                                <div>
+                                    <label className="block text-xs font-bold text-slate-700 mb-1.5 flex items-center justify-between">
+                                        <span>মায়ের মোবাইল নম্বর (Mother's Phone)</span>
+                                        {isMotherPhoneLocked && (
+                                            <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200">
+                                                <Lock className="w-2.5 h-2.5" />
+                                                লকড
+                                            </span>
+                                        )}
+                                    </label>
+                                    <div className="relative">
+                                        <input
+                                            type="tel"
+                                            disabled={isMotherPhoneLocked}
+                                            value={motherPhone}
+                                            onChange={(e) => setMotherPhone(e.target.value)}
+                                            className={`w-full px-4 py-2.5 rounded-xl border text-sm font-medium transition-all ${
+                                                isMotherPhoneLocked
+                                                    ? 'border-slate-200 bg-slate-50 text-slate-500 cursor-not-allowed pr-28'
+                                                    : 'border-slate-200 focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 focus:outline-hidden'
+                                            }`}
+                                            placeholder="01XXXXXXXXX"
+                                        />
+                                        {isMotherPhoneLocked && (
+                                            <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] font-bold text-slate-500 bg-slate-200 px-2 py-0.5 rounded-md">
+                                                পরিবর্তনযোগ্য নয়
+                                            </span>
+                                        )}
+                                    </div>
+                                    <p className="text-[11px] text-slate-400 mt-1">
+                                        {isMotherPhoneLocked
+                                            ? 'মায়ের মোবাইল নম্বর সংরক্ষিত ও লক করা আছে; এটি আর পরিবর্তন করা যাবে না।'
+                                            : 'একবার সেভ করলে এই নম্বরটি স্থায়ীভাবে লক হয়ে যাবে।'}
+                                    </p>
+                                </div>
+                            </div>
                         </div>
 
                         <div className="pt-2">

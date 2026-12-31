@@ -29,6 +29,12 @@ export interface User {
     phone: string;
     email: string;
     registration_number?: string | null;
+    date_of_birth?: string | null;
+    father_name?: string | null;
+    mother_name?: string | null;
+    father_phone?: string | null;
+    mother_phone?: string | null;
+    secondary_phone?: string | null;
     role: UserRole;
     custom_role_id?: number | null;
     custom_role?: Role | null;
