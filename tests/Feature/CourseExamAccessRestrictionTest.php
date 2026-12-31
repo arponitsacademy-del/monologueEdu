@@ -113,20 +113,31 @@ class CourseExamAccessRestrictionTest extends TestCase
             'course_id' => $courseB->id,
         ], [$courseA->id, $courseB->id]);
 
-        [$examOpen] = $this->createExamWithQuestion($admin, [
-            'title' => 'Open Assessment Exam',
+        [$examOpen, $qOpen] = $this->createExamWithQuestion($admin, [
+            'title' => 'Unassigned Exam',
             'course_id' => null,
+            'exam_type' => Exam::TYPE_LIVE,
+            'start_time' => now()->subMinutes(5),
+            'end_time' => now()->addHour(),
         ]);
 
-        // 1) Student enrolled in Course A sees Course A exam, shared exam (scoped to Course A), and Open exam — NEVER Course B exam
+        // 1) Student enrolled in Course A sees ONLY Course A exam & shared exam (scoped to Course A) — NEVER Course B or unassigned exam
         Sanctum::actingAs($studentA);
         $availA = $this->getJson('/api/student/exams/available')->assertOk();
         $examIdsA = collect($availA->json('exams'))->pluck('id')->all();
 
         $this->assertContains($examA->id, $examIdsA);
         $this->assertContains($examShared->id, $examIdsA);
-        $this->assertContains($examOpen->id, $examIdsA);
+        $this->assertNotContains($examOpen->id, $examIdsA);
         $this->assertNotContains($examB->id, $examIdsA);
+
+        // Student A is also BLOCKED (403) from starting, submitting, or viewing leaderboard of unassigned exam
+        $this->getJson("/api/student/exams/{$examOpen->id}/start")->assertForbidden();
+        $this->postJson("/api/student/exams/{$examOpen->id}/submit", [
+            'answers' => [['question_id' => $qOpen->id, 'student_answer' => ['1']]],
+        ])->assertForbidden();
+        $lbA = $this->getJson('/api/student/leaderboard?course_id=all&period=all')->assertOk();
+        $this->assertNotContains($examOpen->id, collect($lbA->json('live_exams'))->pluck('id')->all());
 
         // Shared exam should only expose the student's enrolled course (Course A), not Course B
         $sharedPayload = collect($availA->json('exams'))->firstWhere('id', $examShared->id);
@@ -156,7 +167,7 @@ class CourseExamAccessRestrictionTest extends TestCase
         $this->assertContains($examA->id, $routineExamIdsA);
         $this->assertNotContains($examB->id, $routineExamIdsA);
 
-        // 2) Student with NO enrollments sees NO course-linked exams anywhere (available, routine, leaderboard)
+        // 2) Student with NO enrollments sees NO exams at all (neither course-linked nor unassigned)
         Sanctum::actingAs($studentUnenrolled);
         $availNone = $this->getJson('/api/student/exams/available')->assertOk();
         $examIdsNone = collect($availNone->json('exams'))->pluck('id')->all();
@@ -164,7 +175,10 @@ class CourseExamAccessRestrictionTest extends TestCase
         $this->assertNotContains($examA->id, $examIdsNone);
         $this->assertNotContains($examB->id, $examIdsNone);
         $this->assertNotContains($examShared->id, $examIdsNone);
-        $this->assertContains($examOpen->id, $examIdsNone);
+        $this->assertNotContains($examOpen->id, $examIdsNone);
+        $this->assertEmpty($examIdsNone);
+
+        $this->getJson("/api/student/exams/{$examOpen->id}/start")->assertForbidden();
 
         $this->getJson("/api/student/exams/{$examA->id}/start")->assertForbidden();
         $this->postJson("/api/student/exams/{$examA->id}/submit", [

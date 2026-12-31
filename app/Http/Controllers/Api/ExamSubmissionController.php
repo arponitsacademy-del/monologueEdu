@@ -433,9 +433,9 @@ class ExamSubmissionController extends Controller
 
         $linkedCourseIds = $this->getExamLinkedCourseIds($exam);
 
-        // Open exams not linked to any course remain accessible to all authenticated students
+        // Exams not assigned to any course must NOT be visible or accessible to students
         if (empty($linkedCourseIds)) {
-            return true;
+            return false;
         }
 
         $enrolledIds = $activeEnrolledCourseIds ?? $this->getActiveEnrolledCourseIds($user);
@@ -444,7 +444,7 @@ class ExamSubmissionController extends Controller
     }
 
     /**
-     * Get all published exams available for the student (strictly scoped to actively enrolled courses + open exams)
+     * Get all published exams available for the student (strictly scoped to actively enrolled courses)
      */
     public function studentAvailableExams(Request $request): JsonResponse
     {
@@ -463,19 +463,16 @@ class ExamSubmissionController extends Controller
             ])
             ->withCount('questions');
 
-        // Students must ONLY see exams belonging to their actively enrolled courses (plus open exams not tied to any course)
+        // Students must ONLY see exams assigned to their actively enrolled courses (unassigned exams are hidden)
         if ($user->role === User::ROLE_STUDENT) {
-            $query->where(function ($q) use ($enrolledCourseIds) {
-                $q->where(function ($openQ) {
-                    $openQ->whereNull('course_id')
-                          ->whereDoesntHave('courses');
-                });
-
-                if (! empty($enrolledCourseIds)) {
-                    $q->orWhereIn('course_id', $enrolledCourseIds)
+            if (empty($enrolledCourseIds)) {
+                $query->whereRaw('1 = 0');
+            } else {
+                $query->where(function ($q) use ($enrolledCourseIds) {
+                    $q->whereIn('course_id', $enrolledCourseIds)
                       ->orWhereHas('courses', fn ($cq) => $cq->whereIn('courses.id', $enrolledCourseIds));
-                }
-            });
+                });
+            }
         }
 
         if ($request->filled('search')) {
@@ -511,14 +508,14 @@ class ExamSubmissionController extends Controller
         $formatted = $exams->map(function ($exam) use ($enrolledCourseIds, $submissions, $attemptCounts, $inProgress, $user) {
             $linkedCourseIds = $this->getExamLinkedCourseIds($exam);
 
-            // An exam is accessible if it is open (not linked to any course) OR student is actively enrolled in at least one linked course OR user is admin/teacher
-            $isOpenToAll = empty($linkedCourseIds);
-            $isEnrolled = $isOpenToAll || !empty(array_intersect($linkedCourseIds, $enrolledCourseIds)) || ($user->role !== User::ROLE_STUDENT);
+            // An exam is accessible only if the student is actively enrolled in at least one linked course (or user is admin/teacher)
+            $isEnrolled = (! empty($linkedCourseIds) && ! empty(array_intersect($linkedCourseIds, $enrolledCourseIds)))
+                || ($user->role !== User::ROLE_STUDENT);
 
             // For students viewing multi-course exams, only expose the courses they are actively enrolled in
             $visibleCourses = $exam->courses;
             $visiblePrimaryCourse = $exam->course;
-            if ($user->role === User::ROLE_STUDENT && ! $isOpenToAll) {
+            if ($user->role === User::ROLE_STUDENT) {
                 $visibleCourses = $exam->courses
                     ->filter(fn ($c) => in_array((int) $c->id, $enrolledCourseIds, true))
                     ->values();
@@ -554,7 +551,7 @@ class ExamSubmissionController extends Controller
                 'status' => $exam->status,
                 'courses' => $visibleCourses,
                 'course' => $visiblePrimaryCourse,
-                'is_open_to_all' => $isOpenToAll,
+                'is_open_to_all' => false,
                 'is_enrolled' => $isEnrolled,
                 'is_live' => $isLive,
                 'is_live_active' => $isLiveActive,
@@ -734,13 +731,11 @@ class ExamSubmissionController extends Controller
                         return;
                     }
 
-                    // Students: open live exams + live exams in actively enrolled courses
-                    $q->where(function ($openQ) {
-                        $openQ->whereNull('course_id')->whereDoesntHave('courses');
-                    });
-
-                    if (! empty($enrolledIds)) {
-                        $q->orWhereIn('course_id', $enrolledIds)
+                    // Students: strictly live exams assigned to actively enrolled courses (never unassigned exams)
+                    if (empty($enrolledIds)) {
+                        $q->whereRaw('1 = 0');
+                    } else {
+                        $q->whereIn('course_id', $enrolledIds)
                           ->orWhereHas('courses', fn ($cq) => $cq->whereIn('courses.id', $enrolledIds));
                     }
                 })

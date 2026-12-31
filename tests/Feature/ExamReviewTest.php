@@ -148,14 +148,30 @@ class ExamReviewTest extends TestCase
         $admin = User::factory()->create(['role' => User::ROLE_ADMIN, 'phone' => '01700000002']);
         $student = User::factory()->create(['role' => User::ROLE_STUDENT, 'phone' => '01722222222']);
 
+        $course = Course::create([
+            'instructor_id' => $admin->id,
+            'title' => 'Locked MCQ Course',
+            'slug' => 'locked-mcq-course',
+            'price' => 1000,
+            'status' => Course::STATUS_PUBLISHED,
+        ]);
+
+        Enrollment::create([
+            'user_id' => $student->id,
+            'course_id' => $course->id,
+            'status' => Enrollment::STATUS_ACTIVE,
+        ]);
+
         $exam = Exam::create([
             'created_by' => $admin->id,
+            'course_id' => $course->id,
             'title' => 'Locked MCQ Test',
             'slug' => 'locked-mcq-test',
             'exam_type' => Exam::TYPE_PRACTICE,
             'duration_minutes' => 15,
             'status' => Exam::STATUS_PUBLISHED,
         ]);
+        $exam->courses()->sync([$course->id]);
 
         $singleQ = ExamQuestion::create([
             'exam_id' => $exam->id,
