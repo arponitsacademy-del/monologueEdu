@@ -77,14 +77,20 @@ class StudentProgressController extends Controller
             $targetCourseIds = $enrolledCourseIds;
         }
 
-        // 3. Determine date window for daily learning time & learning activity period ('7d' | '30d' | 'all')
-        $period = in_array($request->input('period'), ['7d', '30d', 'all'], true)
+        // 3. Determine date window for daily learning time & learning activity period ('7d' | '10d' | '15d' | '30d' | 'all')
+        $period = in_array($request->input('period'), ['7d', '10d', '15d', '30d', 'all'], true)
             ? $request->input('period')
             : '7d';
         $offset = max(0, min(52, (int) $request->input('offset', 0)));
 
         $now = now();
-        $windowDays = $period === '30d' ? 30 : 7;
+        $windowDaysMap = [
+            '7d' => 7,
+            '10d' => 10,
+            '15d' => 15,
+            '30d' => 30,
+        ];
+        $windowDays = $windowDaysMap[$period] ?? 7;
 
         if ($period === 'all') {
             $rangeEnd = $now->copy()->endOfDay();
@@ -95,6 +101,22 @@ class StudentProgressController extends Controller
             $rangeStart = $rangeEnd->copy()->subDays($windowDays - 1)->startOfDay();
             $dateRangeLabel = $rangeStart->format('M j') . ' - ' . $rangeEnd->format('M j, Y');
         }
+
+        // Determine flexible day range for Performance Curve ('all' or custom integer 1..365 days)
+        $rawCurveDays = $request->input('curve_days', 'all');
+        $curveDays = 'all';
+        if ($rawCurveDays !== null && $rawCurveDays !== '' && $rawCurveDays !== 'all') {
+            $parsedCurveDays = (int) $rawCurveDays;
+            if ($parsedCurveDays > 0) {
+                $curveDays = max(1, min(365, $parsedCurveDays));
+            }
+        }
+        $curveStart = is_int($curveDays)
+            ? $now->copy()->subDays($curveDays - 1)->startOfDay()
+            : null;
+        $curveRangeLabel = is_int($curveDays)
+            ? "গত {$curveDays} দিন (" . $curveStart->format('M j') . ' - ' . $now->format('M j, Y') . ')'
+            : 'সব সময় (All Time)';
 
         // 4. Load lessons, lesson progress, live classes, live attendances, exams, and exam submissions for target courses
         $lessons = empty($targetCourseIds)
@@ -381,8 +403,17 @@ class StudentProgressController extends Controller
         $daysCount = max(1, count($dailyLearningTime));
         $avgDailyMinutes = round(($windowTotalSeconds / 60) / $daysCount, 1);
 
-        // 7. Build Performance Curve (chronological exam scores & accuracy)
-        $performanceCurve = $completedSubmissions->map(function (ExamSubmission $sub) use ($examsById) {
+        // 7. Build Performance Curve (chronological exam scores & accuracy, filtered by curve_days)
+        $curveSubmissions = $completedSubmissions;
+        if ($curveStart !== null) {
+            $curveEnd = $now->copy()->endOfDay();
+            $curveSubmissions = $completedSubmissions->filter(function (ExamSubmission $sub) use ($curveStart, $curveEnd) {
+                $ts = $sub->submitted_at ?? $sub->updated_at;
+                return $ts && $ts->gte($curveStart) && $ts->lte($curveEnd);
+            })->values();
+        }
+
+        $performanceCurve = $curveSubmissions->map(function (ExamSubmission $sub) use ($examsById) {
             $exam = $examsById->get($sub->exam_id);
             $totalMarks = (float) ($sub->total_marks ?: ($exam?->total_marks ?? 0));
             $obtained = (float) $sub->obtained_marks;
@@ -413,9 +444,30 @@ class StudentProgressController extends Controller
         })->values();
 
         $percentages = $performanceCurve->pluck('percentage');
-        $highestPct = $percentages->isNotEmpty() ? round((float) $percentages->max(), 1) : 0;
+        $highestPoint = $performanceCurve->sortByDesc('percentage')->first();
+        $lowestPoint = $performanceCurve->sortBy('percentage')->first();
+        $highestPct = $highestPoint ? round((float) $highestPoint['percentage'], 1) : 0;
+        $lowestPct = $lowestPoint ? round((float) $lowestPoint['percentage'], 1) : 0;
         $averagePct = $percentages->isNotEmpty() ? round((float) $percentages->avg(), 1) : 0;
         $latestPct = $percentages->isNotEmpty() ? round((float) $percentages->last(), 1) : 0;
+
+        // Overall highest/lowest/average across all completed submissions (independent of curve_days filter)
+        $allScoreEntries = $completedSubmissions->map(function (ExamSubmission $sub) use ($examsById) {
+            $exam = $examsById->get($sub->exam_id);
+            $tMarks = (float) ($sub->total_marks ?: ($exam?->total_marks ?? 0));
+            $obt = (float) $sub->obtained_marks;
+            $pct = $tMarks > 0 ? max(0, min(100, round(($obt / $tMarks) * 100, 1))) : 0;
+            return [
+                'percentage' => $pct,
+                'obtained_marks' => $obt,
+                'total_marks' => $tMarks,
+            ];
+        });
+        $overallHighest = $allScoreEntries->sortByDesc('percentage')->first();
+        $overallLowest = $allScoreEntries->sortBy('percentage')->first();
+        $overallAveragePct = $allScoreEntries->isNotEmpty()
+            ? round((float) $allScoreEntries->pluck('percentage')->avg(), 1)
+            : 0;
 
         $trend = 'stable';
         if ($performanceCurve->count() >= 2) {
@@ -496,6 +548,7 @@ class StudentProgressController extends Controller
                 $cExamsTaken = 0;
                 $cExamsMissed = 0;
                 $cScorePcts = [];
+                $cScoreRecords = [];
                 $cAnswered = 0;
                 $cCorrect = 0;
                 $examItems = [];
@@ -536,6 +589,11 @@ class StudentProgressController extends Controller
                         $tMarks = (float) ($refSub->total_marks ?: $e->total_marks);
                         $pct = $tMarks > 0 ? max(0, min(100, round(((float) $refSub->obtained_marks / $tMarks) * 100, 1))) : 0;
                         $cScorePcts[] = $pct;
+                        $cScoreRecords[] = [
+                            'percentage' => $pct,
+                            'obtained_marks' => (float) $refSub->obtained_marks,
+                            'total_marks' => $tMarks,
+                        ];
                         $cAnswered += (int) $refSub->total_answered;
                         $cCorrect += (int) $refSub->total_correct;
                     }
@@ -551,6 +609,9 @@ class StudentProgressController extends Controller
                         'submission_id' => $refSub?->id,
                     ];
                 }
+
+                $cHighestRec = collect($cScoreRecords)->sortByDesc('percentage')->first();
+                $cLowestRec = collect($cScoreRecords)->sortBy('percentage')->first();
 
                 $cTotalClasses = $cLessons->count() + $cLiveClasses->count();
                 $cDoneClasses = $cCompletedLessons + $cLiveAttended;
@@ -576,6 +637,12 @@ class StudentProgressController extends Controller
                     'exams_taken' => $cExamsTaken,
                     'exams_missed' => $cExamsMissed,
                     'average_score_percentage' => ! empty($cScorePcts) ? round(array_sum($cScorePcts) / count($cScorePcts), 1) : 0,
+                    'highest_score_percentage' => $cHighestRec ? $cHighestRec['percentage'] : null,
+                    'highest_marks' => $cHighestRec ? $cHighestRec['obtained_marks'] : null,
+                    'highest_total_marks' => $cHighestRec ? $cHighestRec['total_marks'] : null,
+                    'lowest_score_percentage' => $cLowestRec ? $cLowestRec['percentage'] : null,
+                    'lowest_marks' => $cLowestRec ? $cLowestRec['obtained_marks'] : null,
+                    'lowest_total_marks' => $cLowestRec ? $cLowestRec['total_marks'] : null,
                     'accuracy_rate' => $cAnswered > 0 ? round(($cCorrect / $cAnswered) * 100, 1) : 0,
                     'missed_class_items' => array_slice($missedClasses, 0, 8),
                     'exam_items' => $examItems,
@@ -599,6 +666,10 @@ class StudentProgressController extends Controller
                 'start' => $rangeStart->format('Y-m-d'),
                 'end' => $rangeEnd->format('Y-m-d'),
                 'label' => $dateRangeLabel,
+            ],
+            'curve_range' => [
+                'days' => $curveDays,
+                'label' => $curveRangeLabel,
             ],
             'summary' => [
                 'has_recent_activity' => $windowTotalSeconds > 0,
@@ -629,7 +700,13 @@ class StudentProgressController extends Controller
                 'live_exams_missed' => $liveExamsMissed,
                 'practice_exams_taken' => $practiceExamsTaken,
                 'exam_accuracy_rate' => $examAccuracyRate,
-                'average_exam_percentage' => $averagePct,
+                'average_exam_percentage' => $overallAveragePct,
+                'highest_exam_percentage' => $overallHighest ? $overallHighest['percentage'] : null,
+                'highest_exam_marks' => $overallHighest ? $overallHighest['obtained_marks'] : null,
+                'highest_exam_total_marks' => $overallHighest ? $overallHighest['total_marks'] : null,
+                'lowest_exam_percentage' => $overallLowest ? $overallLowest['percentage'] : null,
+                'lowest_exam_marks' => $overallLowest ? $overallLowest['obtained_marks'] : null,
+                'lowest_exam_total_marks' => $overallLowest ? $overallLowest['total_marks'] : null,
             ],
             'category_totals' => [
                 'live_class_minutes' => round($windowLiveClassSec / 60, 1),
@@ -641,6 +718,13 @@ class StudentProgressController extends Controller
             'performance_curve' => $performanceCurve,
             'performance_summary' => [
                 'highest_percentage' => $highestPct,
+                'highest_marks' => $highestPoint ? $highestPoint['obtained_marks'] : null,
+                'highest_total_marks' => $highestPoint ? $highestPoint['total_marks'] : null,
+                'highest_exam_title' => $highestPoint ? $highestPoint['exam_title'] : null,
+                'lowest_percentage' => $lowestPct,
+                'lowest_marks' => $lowestPoint ? $lowestPoint['obtained_marks'] : null,
+                'lowest_total_marks' => $lowestPoint ? $lowestPoint['total_marks'] : null,
+                'lowest_exam_title' => $lowestPoint ? $lowestPoint['exam_title'] : null,
                 'average_percentage' => $averagePct,
                 'latest_percentage' => $latestPct,
                 'trend' => $trend,

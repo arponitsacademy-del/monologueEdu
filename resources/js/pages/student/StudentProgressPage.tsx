@@ -33,6 +33,9 @@ import {
     Users,
     ArrowRight,
     Trophy,
+    ArrowUpCircle,
+    ArrowDownCircle,
+    Calendar,
 } from 'lucide-react';
 
 interface EnrolledCourseTab {
@@ -91,6 +94,12 @@ interface CourseBreakdownItem {
     exams_taken: number;
     exams_missed: number;
     average_score_percentage: number;
+    highest_score_percentage: number | null;
+    highest_marks: number | null;
+    highest_total_marks: number | null;
+    lowest_score_percentage: number | null;
+    lowest_marks: number | null;
+    lowest_total_marks: number | null;
     accuracy_rate: number;
     missed_class_items: Array<{
         id: number;
@@ -114,11 +123,15 @@ interface CourseBreakdownItem {
 interface ProgressResponse {
     enrolled_courses: EnrolledCourseTab[];
     selected_course_id: number | 'all';
-    period: '7d' | '30d' | 'all';
+    period: '7d' | '10d' | '15d' | '30d' | 'all';
     offset: number;
     date_range: {
         start: string;
         end: string;
+        label: string;
+    };
+    curve_range: {
+        days: number | 'all';
         label: string;
     };
     summary: {
@@ -151,6 +164,12 @@ interface ProgressResponse {
         practice_exams_taken: number;
         exam_accuracy_rate: number;
         average_exam_percentage: number;
+        highest_exam_percentage: number | null;
+        highest_exam_marks: number | null;
+        highest_exam_total_marks: number | null;
+        lowest_exam_percentage: number | null;
+        lowest_exam_marks: number | null;
+        lowest_exam_total_marks: number | null;
     };
     category_totals: {
         live_class_minutes: number;
@@ -162,6 +181,13 @@ interface ProgressResponse {
     performance_curve: PerformancePoint[];
     performance_summary: {
         highest_percentage: number;
+        highest_marks: number | null;
+        highest_total_marks: number | null;
+        highest_exam_title: string | null;
+        lowest_percentage: number;
+        lowest_marks: number | null;
+        lowest_total_marks: number | null;
+        lowest_exam_title: string | null;
         average_percentage: number;
         latest_percentage: number;
         trend: 'up' | 'down' | 'stable';
@@ -196,30 +222,39 @@ const formatShortMinutes = (minutes: number): string => {
 
 export const StudentProgressPage: React.FC = () => {
     const [selectedCourseId, setSelectedCourseId] = useState<number | 'all'>('all');
-    const [period, setPeriod] = useState<'7d' | '30d' | 'all'>('7d');
+    const [period, setPeriod] = useState<'7d' | '10d' | '15d' | '30d' | 'all'>('7d');
     const [offset, setOffset] = useState<number>(0);
+    const [curveDays, setCurveDays] = useState<number | 'all'>('all');
+    const [customCurveInput, setCustomCurveInput] = useState<string>('');
 
     const [data, setData] = useState<ProgressResponse | null>(null);
     const [loading, setLoading] = useState<boolean>(true);
+    const [refreshing, setRefreshing] = useState<boolean>(false);
     const [errorMsg, setErrorMsg] = useState<string>('');
 
     useEffect(() => {
-        fetchProgress(selectedCourseId, period, offset);
-    }, [selectedCourseId, period, offset]);
+        fetchProgress(selectedCourseId, period, offset, curveDays);
+    }, [selectedCourseId, period, offset, curveDays]);
 
     const fetchProgress = async (
         courseId: number | 'all',
-        targetPeriod: '7d' | '30d' | 'all',
-        targetOffset: number
+        targetPeriod: '7d' | '10d' | '15d' | '30d' | 'all',
+        targetOffset: number,
+        targetCurveDays: number | 'all'
     ) => {
         try {
-            setLoading(true);
+            if (data) {
+                setRefreshing(true);
+            } else {
+                setLoading(true);
+            }
             setErrorMsg('');
             const res = await apiClient.get('/student/progress', {
                 params: {
                     course_id: courseId,
                     period: targetPeriod,
                     offset: targetOffset,
+                    curve_days: targetCurveDays,
                 },
             });
             setData(res.data);
@@ -228,12 +263,21 @@ export const StudentProgressPage: React.FC = () => {
             setErrorMsg('প্রোগ্রেস তথ্য লোড করা যায়নি। অনুগ্রহ করে পুনরায় চেষ্টা করুন।');
         } finally {
             setLoading(false);
+            setRefreshing(false);
         }
     };
 
-    const handlePeriodChange = (nextPeriod: '7d' | '30d' | 'all') => {
+    const handlePeriodChange = (nextPeriod: '7d' | '10d' | '15d' | '30d' | 'all') => {
         setPeriod(nextPeriod);
         setOffset(0);
+    };
+
+    const handleApplyCustomCurveDays = (e: React.FormEvent) => {
+        e.preventDefault();
+        const parsed = parseInt(customCurveInput, 10);
+        if (!isNaN(parsed) && parsed >= 1 && parsed <= 365) {
+            setCurveDays(parsed);
+        }
     };
 
     const summary = data?.summary;
@@ -244,7 +288,21 @@ export const StudentProgressPage: React.FC = () => {
     const courseBreakdown = data?.course_breakdown || [];
     const enrolledCourses = data?.enrolled_courses || [];
 
-    const periodLabel = period === '7d' ? 'Last 7 days' : period === '30d' ? 'Last 30 days' : 'All Time';
+    const periodLabelMap: Record<'7d' | '10d' | '15d' | '30d' | 'all', string> = {
+        '7d': 'Last 7 days',
+        '10d': 'Last 10 days',
+        '15d': 'Last 15 days',
+        '30d': 'Last 30 days',
+        all: 'All Time',
+    };
+    const periodLabel = periodLabelMap[period];
+    const curvePresets: Array<{ label: string; value: number | 'all' }> = [
+        { label: '৭ দিন', value: 7 },
+        { label: '১০ দিন', value: 10 },
+        { label: '১৫ দিন', value: 15 },
+        { label: '৩০ দিন', value: 30 },
+        { label: 'সব সময়', value: 'all' },
+    ];
 
     return (
         <div className="max-w-7xl mx-auto space-y-6 pb-16">
@@ -361,6 +419,10 @@ export const StudentProgressPage: React.FC = () => {
                                 <>
                                     {period === '7d'
                                         ? 'গত সাতদিনে আপনার কোনো লার্নিং অ্যাক্টিভিটি পাওয়া যায় নি'
+                                        : period === '10d'
+                                        ? 'গত ১০ দিনে আপনার কোনো লার্নিং অ্যাক্টিভিটি পাওয়া যায় নি'
+                                        : period === '15d'
+                                        ? 'গত ১৫ দিনে আপনার কোনো লার্নিং অ্যাক্টিভিটি পাওয়া যায় নি'
                                         : period === '30d'
                                         ? 'গত ৩০ দিনে আপনার কোনো লার্নিং অ্যাক্টিভিটি পাওয়া যায় নি'
                                         : 'এখনো আপনার কোনো লার্নিং অ্যাক্টিভিটি রেকর্ড হয়নি — আজই ক্লাস ও পরীক্ষা শুরু করুন!'}
@@ -523,10 +585,12 @@ export const StudentProgressPage: React.FC = () => {
                                 <div className="flex flex-col items-end gap-1.5">
                                     <select
                                         value={period}
-                                        onChange={(e) => handlePeriodChange(e.target.value as '7d' | '30d' | 'all')}
+                                        onChange={(e) => handlePeriodChange(e.target.value as '7d' | '10d' | '15d' | '30d' | 'all')}
                                         className="px-3 py-1.5 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 focus:outline-hidden focus:ring-2 focus:ring-emerald-500 cursor-pointer"
                                     >
                                         <option value="7d">Last 7 Days</option>
+                                        <option value="10d">Last 10 Days</option>
+                                        <option value="15d">Last 15 Days</option>
                                         <option value="30d">Last 30 Days</option>
                                         <option value="all">All Time</option>
                                     </select>
@@ -607,66 +671,199 @@ export const StudentProgressPage: React.FC = () => {
 
                     {/* PERFORMANCE CURVE SECTION */}
                     <div className="bg-white rounded-3xl p-5 sm:p-6 border border-slate-200/80 shadow-xs space-y-5">
-                        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                             <div>
-                                <div className="flex items-center gap-2">
+                                <div className="flex items-center gap-2 flex-wrap">
                                     <TrendingUp className="w-5 h-5 text-indigo-600" />
                                     <h2 className="text-base sm:text-lg font-black text-slate-900">
                                         পারফরম্যান্স কার্ভ (Performance Curve)
                                     </h2>
+                                    {refreshing && (
+                                        <Loader2 className="w-4 h-4 text-indigo-500 animate-spin" />
+                                    )}
                                 </div>
                                 <p className="text-xs text-slate-500 mt-0.5">
-                                    প্রতিটি পরীক্ষায় আপনার প্রাপ্ত নম্বর (%) এবং সঠিক উত্তরের হার (%) এর ধারাবাহিক অগ্রগতি
+                                    প্রতিটি পরীক্ষায় আপনার প্রাপ্ত নম্বর (%) ও সঠিকতার ধারাবাহিক অগ্রগতি •{' '}
+                                    <span className="font-bold text-indigo-600">{data?.curve_range?.label || 'সব সময়'}</span>
                                 </p>
                             </div>
 
-                            {perfSummary && perfSummary.total_attempts > 0 && (
-                                <div className="flex flex-wrap items-center gap-2 text-xs">
-                                    <span className="px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 font-extrabold">
-                                        সর্বোচ্চ: {toBn(perfSummary.highest_percentage)}%
-                                    </span>
-                                    <span className="px-3 py-1.5 rounded-xl bg-sky-50 border border-sky-200 text-sky-800 font-extrabold">
-                                        গড় স্কোর: {toBn(perfSummary.average_percentage)}%
-                                    </span>
-                                    <span className="px-3 py-1.5 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-800 font-extrabold">
-                                        সর্বশেষ: {toBn(perfSummary.latest_percentage)}%
-                                    </span>
-                                    <span className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border font-extrabold ${
-                                        perfSummary.trend === 'up'
-                                            ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
-                                            : perfSummary.trend === 'down'
-                                            ? 'bg-rose-50 border-rose-200 text-rose-700'
-                                            : 'bg-slate-100 border-slate-200 text-slate-600'
-                                    }`}>
-                                        {perfSummary.trend === 'up' && <TrendingUp className="w-3.5 h-3.5" />}
-                                        {perfSummary.trend === 'down' && <TrendingDown className="w-3.5 h-3.5" />}
-                                        {perfSummary.trend === 'stable' && <Minus className="w-3.5 h-3.5" />}
-                                        <span>
+                            {/* Flexible Day Range Selector: 7d, 10d, 15d, 30d, All + Custom Days */}
+                            <div className="flex flex-wrap items-center gap-2">
+                                <div className="inline-flex items-center bg-slate-100 p-1 rounded-xl gap-1">
+                                    {curvePresets.map((preset) => (
+                                        <button
+                                            key={String(preset.value)}
+                                            type="button"
+                                            onClick={() => {
+                                                setCurveDays(preset.value);
+                                                setCustomCurveInput('');
+                                            }}
+                                            className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                                                curveDays === preset.value
+                                                    ? 'bg-indigo-600 text-white shadow-2xs'
+                                                    : 'text-slate-600 hover:text-slate-900 hover:bg-white/70'
+                                            }`}
+                                        >
+                                            {preset.label}
+                                        </button>
+                                    ))}
+                                </div>
+
+                                <form onSubmit={handleApplyCustomCurveDays} className="inline-flex items-center gap-1.5">
+                                    <div className="relative flex items-center">
+                                        <Calendar className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 pointer-events-none" />
+                                        <input
+                                            type="number"
+                                            min={1}
+                                            max={365}
+                                            value={customCurveInput}
+                                            onChange={(e) => setCustomCurveInput(e.target.value)}
+                                            placeholder="কাস্টম দিন"
+                                            className="w-28 pl-8 pr-2 py-1.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 placeholder:text-slate-400 focus:outline-hidden focus:ring-2 focus:ring-indigo-500"
+                                        />
+                                    </div>
+                                    <button
+                                        type="submit"
+                                        disabled={!customCurveInput || Number(customCurveInput) < 1 || Number(customCurveInput) > 365}
+                                        className="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-indigo-600 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-bold transition-colors cursor-pointer"
+                                    >
+                                        দেখুন
+                                    </button>
+                                </form>
+                            </div>
+                        </div>
+
+                        {/* Highest / Lowest / Average / Latest KPI Strip */}
+                        {perfSummary && perfSummary.total_attempts > 0 && (
+                            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                                {/* Highest Score */}
+                                <div className="rounded-2xl p-3.5 bg-gradient-to-br from-emerald-50 to-white border border-emerald-200/80 space-y-1">
+                                    <div className="flex items-center justify-between text-[11px] font-bold text-emerald-700">
+                                        <span>সর্বোচ্চ নম্বর (Highest)</span>
+                                        <ArrowUpCircle className="w-4 h-4 text-emerald-600 shrink-0" />
+                                    </div>
+                                    <div className="flex items-baseline gap-1.5">
+                                        <span className="text-xl font-black text-slate-900">
+                                            {perfSummary.highest_marks !== null && perfSummary.highest_total_marks !== null
+                                                ? `${toBn(perfSummary.highest_marks)}/${toBn(perfSummary.highest_total_marks)}`
+                                                : `${toBn(perfSummary.highest_percentage)}%`}
+                                        </span>
+                                        <span className="text-xs font-extrabold text-emerald-700">
+                                            ({toBn(perfSummary.highest_percentage)}%)
+                                        </span>
+                                    </div>
+                                    {perfSummary.highest_exam_title && (
+                                        <p className="text-[11px] text-slate-500 font-medium truncate" title={perfSummary.highest_exam_title}>
+                                            {perfSummary.highest_exam_title}
+                                        </p>
+                                    )}
+                                </div>
+
+                                {/* Lowest Score */}
+                                <div className="rounded-2xl p-3.5 bg-gradient-to-br from-rose-50 to-white border border-rose-200/80 space-y-1">
+                                    <div className="flex items-center justify-between text-[11px] font-bold text-rose-700">
+                                        <span>সর্বনিম্ন নম্বর (Lowest)</span>
+                                        <ArrowDownCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                                    </div>
+                                    <div className="flex items-baseline gap-1.5">
+                                        <span className="text-xl font-black text-slate-900">
+                                            {perfSummary.lowest_marks !== null && perfSummary.lowest_total_marks !== null
+                                                ? `${toBn(perfSummary.lowest_marks)}/${toBn(perfSummary.lowest_total_marks)}`
+                                                : `${toBn(perfSummary.lowest_percentage)}%`}
+                                        </span>
+                                        <span className="text-xs font-extrabold text-rose-700">
+                                            ({toBn(perfSummary.lowest_percentage)}%)
+                                        </span>
+                                    </div>
+                                    {perfSummary.lowest_exam_title && (
+                                        <p className="text-[11px] text-slate-500 font-medium truncate" title={perfSummary.lowest_exam_title}>
+                                            {perfSummary.lowest_exam_title}
+                                        </p>
+                                    )}
+                                </div>
+
+                                {/* Average Score */}
+                                <div className="rounded-2xl p-3.5 bg-gradient-to-br from-sky-50 to-white border border-sky-200/80 space-y-1">
+                                    <div className="flex items-center justify-between text-[11px] font-bold text-sky-700">
+                                        <span>গড় স্কোর (Average)</span>
+                                        <BarChart3 className="w-4 h-4 text-sky-600 shrink-0" />
+                                    </div>
+                                    <div className="text-xl font-black text-slate-900">
+                                        {toBn(perfSummary.average_percentage)}%
+                                    </div>
+                                    <p className="text-[11px] text-slate-500 font-medium">
+                                        মোট {toBn(perfSummary.total_attempts)} টি পরীক্ষার গড়
+                                    </p>
+                                </div>
+
+                                {/* Latest & Trend */}
+                                <div className="rounded-2xl p-3.5 bg-gradient-to-br from-indigo-50 to-white border border-indigo-200/80 space-y-1">
+                                    <div className="flex items-center justify-between text-[11px] font-bold text-indigo-700">
+                                        <span>সর্বশেষ ও ট্রেন্ড</span>
+                                        {perfSummary.trend === 'up' && <TrendingUp className="w-4 h-4 text-emerald-600 shrink-0" />}
+                                        {perfSummary.trend === 'down' && <TrendingDown className="w-4 h-4 text-rose-600 shrink-0" />}
+                                        {perfSummary.trend === 'stable' && <Minus className="w-4 h-4 text-slate-500 shrink-0" />}
+                                    </div>
+                                    <div className="flex items-baseline gap-2">
+                                        <span className="text-xl font-black text-slate-900">
+                                            {toBn(perfSummary.latest_percentage)}%
+                                        </span>
+                                        <span className={`text-[11px] font-extrabold ${
+                                            perfSummary.trend === 'up'
+                                                ? 'text-emerald-700'
+                                                : perfSummary.trend === 'down'
+                                                ? 'text-rose-700'
+                                                : 'text-slate-600'
+                                        }`}>
                                             {perfSummary.trend === 'up'
                                                 ? 'উন্নতি হচ্ছে'
                                                 : perfSummary.trend === 'down'
                                                 ? 'আরও অনুশীলন প্রয়োজন'
                                                 : 'স্থিতিশীল'}
                                         </span>
-                                    </span>
+                                    </div>
+                                    <p className="text-[11px] text-slate-500 font-medium">
+                                        সর্বশেষ পরীক্ষার ফলাফল
+                                    </p>
                                 </div>
-                            )}
-                        </div>
+                            </div>
+                        )}
 
                         {perfCurve.length === 0 ? (
                             <div className="py-12 rounded-2xl bg-slate-50/80 border border-dashed border-slate-200 text-center space-y-3">
                                 <Award className="w-10 h-10 text-slate-300 mx-auto" />
-                                <p className="text-sm font-bold text-slate-700">এখনো কোনো পরীক্ষার পারফরম্যান্স ডেটা নেই</p>
-                                <p className="text-xs text-slate-500 max-w-md mx-auto">
-                                    আপনার কোর্সের লাইভ বা প্র্যাকটিস পরীক্ষায় অংশগ্রহণ করলে এখানে আপনার পারফরম্যান্স কার্ভ তৈরি হবে।
+                                <p className="text-sm font-bold text-slate-700">
+                                    {curveDays !== 'all'
+                                        ? `গত ${toBn(curveDays)} দিনে কোনো পরীক্ষার পারফরম্যান্স ডেটা পাওয়া যায়নি`
+                                        : 'এখনো কোনো পরীক্ষার পারফরম্যান্স ডেটা নেই'}
                                 </p>
-                                <Link
-                                    to="/student/exams"
-                                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-xs transition-colors"
-                                >
-                                    <ClipboardList className="w-3.5 h-3.5" />
-                                    <span>পরীক্ষাসমূহ দেখুন</span>
-                                </Link>
+                                <p className="text-xs text-slate-500 max-w-md mx-auto">
+                                    {curveDays !== 'all'
+                                        ? 'অন্য সময়কাল নির্বাচন করুন অথবা সব সময়ের পারফরম্যান্স কার্ভ দেখুন।'
+                                        : 'আপনার কোর্সের লাইভ বা প্র্যাকটিস পরীক্ষায় অংশগ্রহণ করলে এখানে আপনার পারফরম্যান্স কার্ভ তৈরি হবে।'}
+                                </p>
+                                <div className="flex items-center justify-center gap-2 flex-wrap">
+                                    {curveDays !== 'all' && (
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setCurveDays('all');
+                                                setCustomCurveInput('');
+                                            }}
+                                            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white border border-slate-200 hover:border-indigo-300 text-slate-700 hover:text-indigo-700 text-xs font-bold shadow-2xs transition-colors cursor-pointer"
+                                        >
+                                            <span>সব সময়ের কার্ভ দেখুন</span>
+                                        </button>
+                                    )}
+                                    <Link
+                                        to="/student/exams"
+                                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-xs transition-colors"
+                                    >
+                                        <ClipboardList className="w-3.5 h-3.5" />
+                                        <span>পরীক্ষাসমূহ দেখুন</span>
+                                    </Link>
+                                </div>
                             </div>
                         ) : (
                             <div className="h-72 w-full">
@@ -794,6 +991,18 @@ export const StudentProgressPage: React.FC = () => {
                                                     <ClipboardList className="w-3.5 h-3.5 text-indigo-600" />
                                                     পরীক্ষা দিয়েছেন: {toBn(course.exams_taken)}/{toBn(course.total_exams)} (মিস: {toBn(course.exams_missed)})
                                                 </span>
+                                                {course.highest_score_percentage !== null && (
+                                                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-800 font-bold border border-emerald-200/70">
+                                                        <ArrowUpCircle className="w-3.5 h-3.5 text-emerald-600" />
+                                                        সর্বোচ্চ: {toBn(course.highest_marks)}/{toBn(course.highest_total_marks)} ({toBn(course.highest_score_percentage)}%)
+                                                    </span>
+                                                )}
+                                                {course.lowest_score_percentage !== null && (
+                                                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 text-rose-700 font-bold border border-rose-200/70">
+                                                        <ArrowDownCircle className="w-3.5 h-3.5 text-rose-600" />
+                                                        সর্বনিম্ন: {toBn(course.lowest_marks)}/{toBn(course.lowest_total_marks)} ({toBn(course.lowest_score_percentage)}%)
+                                                    </span>
+                                                )}
                                             </div>
                                         </div>
 

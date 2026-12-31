@@ -278,23 +278,72 @@ class StudentProgressTest extends TestCase
         $res->assertJsonPath('summary.live_exams_missed', 1);
         $res->assertJsonPath('summary.exam_accuracy_rate', 75);
 
-        // Performance curve: 2 points (60% -> 90%, upward trend)
+        // Performance curve: 2 points (60% -> 90%, upward trend) with highest & lowest details
         $this->assertCount(2, $res->json('performance_curve'));
         $res->assertJsonPath('performance_curve.0.percentage', 60);
         $res->assertJsonPath('performance_curve.1.percentage', 90);
         $res->assertJsonPath('performance_summary.highest_percentage', 90);
+        $res->assertJsonPath('performance_summary.highest_marks', 9);
+        $res->assertJsonPath('performance_summary.highest_total_marks', 10);
+        $res->assertJsonPath('performance_summary.highest_exam_title', 'Live Test 1');
+        $res->assertJsonPath('performance_summary.lowest_percentage', 60);
+        $res->assertJsonPath('performance_summary.lowest_marks', 6);
+        $res->assertJsonPath('performance_summary.lowest_total_marks', 10);
+        $res->assertJsonPath('performance_summary.lowest_exam_title', 'Quiz 1');
         $res->assertJsonPath('performance_summary.average_percentage', 75);
         $res->assertJsonPath('performance_summary.latest_percentage', 90);
         $res->assertJsonPath('performance_summary.trend', 'up');
 
-        // Course breakdown has 1 course with 2 missed classes and 3 exam items (including missed exam)
+        // Course breakdown has 1 course with highest/lowest, 2 missed classes and 3 exam items
         $this->assertCount(1, $res->json('course_breakdown'));
+        $res->assertJsonPath('course_breakdown.0.highest_score_percentage', 90);
+        $res->assertJsonPath('course_breakdown.0.lowest_score_percentage', 60);
         $this->assertCount(2, $res->json('course_breakdown.0.missed_class_items'));
         $this->assertCount(3, $res->json('course_breakdown.0.exam_items'));
 
         $missedExamItem = collect($res->json('course_breakdown.0.exam_items'))
             ->firstWhere('id', $examMissed->id);
         $this->assertSame('missed', $missedExamItem['status_label']);
+
+        // Add an older exam submission 12 days ago and test flexible curve_days (7, 10, 15, custom) and 10d period
+        $olderExam = $this->createExam($admin, $enrolledCourse, [
+            'title' => 'Older Diagnostic Quiz',
+            'exam_type' => Exam::TYPE_PRACTICE,
+        ]);
+        ExamSubmission::create([
+            'exam_id' => $olderExam->id,
+            'user_id' => $student->id,
+            'attempt_type' => ExamSubmission::ATTEMPT_PRACTICE,
+            'status' => ExamSubmission::STATUS_EVALUATED,
+            'started_at' => now()->subDays(12),
+            'submitted_at' => now()->subDays(12)->addMinutes(5),
+            'completion_time_seconds' => 300,
+            'total_marks' => 10,
+            'obtained_marks' => 4,
+            'total_answered' => 10,
+            'total_correct' => 4,
+            'total_wrong' => 6,
+        ]);
+
+        // curve_days=7 and curve_days=10 should exclude the 12-day-old exam (lowest stays 60%)
+        $curve7 = $this->getJson('/api/student/progress?period=10d&curve_days=7')->assertOk();
+        $this->assertCount(10, $curve7->json('daily_learning_time'));
+        $this->assertCount(2, $curve7->json('performance_curve'));
+        $curve7->assertJsonPath('curve_range.days', 7);
+        $curve7->assertJsonPath('performance_summary.lowest_percentage', 60);
+
+        $curve10 = $this->getJson('/api/student/progress?curve_days=10')->assertOk();
+        $this->assertCount(2, $curve10->json('performance_curve'));
+        $curve10->assertJsonPath('curve_range.days', 10);
+
+        // Custom curve_days=14 should include the 12-day-old exam (lowest becomes 40%, highest stays 90%)
+        $curve14 = $this->getJson('/api/student/progress?curve_days=14')->assertOk();
+        $this->assertCount(3, $curve14->json('performance_curve'));
+        $curve14->assertJsonPath('curve_range.days', 14);
+        $curve14->assertJsonPath('performance_summary.highest_percentage', 90);
+        $curve14->assertJsonPath('performance_summary.lowest_percentage', 40);
+        $curve14->assertJsonPath('performance_summary.lowest_marks', 4);
+        $curve14->assertJsonPath('performance_summary.lowest_exam_title', 'Older Diagnostic Quiz');
 
         // Filtering by an unenrolled course returns empty counts
         $isolated = $this->getJson("/api/student/progress?course_id={$otherCourse->id}")->assertOk();
