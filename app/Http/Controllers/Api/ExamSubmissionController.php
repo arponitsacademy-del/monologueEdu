@@ -1208,6 +1208,85 @@ class ExamSubmissionController extends Controller
     }
 
     /**
+     * Merge incoming draft/submitted answers with existing server-recorded drafts while
+     * strictly enforcing MCQ answer locking (once selected, an MCQ answer cannot be changed or removed).
+     *
+     * @param  array<string|int, mixed>  $existingDrafts
+     * @param  array<string|int, mixed>  $incomingDrafts
+     * @return array<string, array{student_answer: array<int, string>, attachments: array<int, mixed>}>
+     */
+    protected function mergeLockedDraftAnswers(Exam $exam, array $existingDrafts, array $incomingDrafts): array
+    {
+        $questionTypes = $exam->questions()->pluck('question_type', 'id')->all();
+
+        $normalizeEntry = static function ($item): array {
+            $rawAns = is_array($item) ? ($item['student_answer'] ?? []) : [];
+            if (is_array($rawAns)) {
+                $ans = array_values(array_map(
+                    fn ($v) => (string) $v,
+                    array_filter($rawAns, fn ($v) => $v !== null && $v !== '')
+                ));
+            } elseif ($rawAns !== null && $rawAns !== '') {
+                $ans = [(string) $rawAns];
+            } else {
+                $ans = [];
+            }
+
+            $attachments = is_array($item) && is_array($item['attachments'] ?? null)
+                ? $item['attachments']
+                : [];
+
+            return [
+                'student_answer' => $ans,
+                'attachments' => $attachments,
+            ];
+        };
+
+        $merged = [];
+        foreach ($existingDrafts as $k => $item) {
+            $qId = is_array($item) && isset($item['question_id']) ? (string) $item['question_id'] : (string) $k;
+            $merged[$qId] = $normalizeEntry($item);
+        }
+
+        foreach ($incomingDrafts as $k => $item) {
+            $qId = is_array($item) && isset($item['question_id']) ? (string) $item['question_id'] : (string) $k;
+            $incoming = $normalizeEntry($item);
+            $existing = $merged[$qId] ?? ['student_answer' => [], 'attachments' => []];
+            $qType = $questionTypes[(int) $qId] ?? ExamQuestion::TYPE_SINGLE_CHOICE;
+
+            if ($qType === ExamQuestion::TYPE_SINGLE_CHOICE) {
+                if (! empty($existing['student_answer'])) {
+                    $finalAnswer = [$existing['student_answer'][0]];
+                } elseif (! empty($incoming['student_answer'])) {
+                    $finalAnswer = [$incoming['student_answer'][0]];
+                } else {
+                    $finalAnswer = [];
+                }
+
+                $merged[$qId] = [
+                    'student_answer' => $finalAnswer,
+                    'attachments' => $incoming['attachments'],
+                ];
+            } elseif ($qType === ExamQuestion::TYPE_MULTIPLE_CHOICE) {
+                // Once an option is selected in multi-select, it cannot be unchecked/removed
+                $finalAnswer = array_values(array_unique(array_merge(
+                    $existing['student_answer'],
+                    $incoming['student_answer']
+                )));
+
+                $merged[$qId] = [
+                    'student_answer' => $finalAnswer,
+                    'attachments' => $incoming['attachments'],
+                ];
+            } else {
+                $merged[$qId] = $incoming;
+            }
+        }
+
+        return $merged;
+    }
+
+    /**
      * Server-side timer heartbeat, draft answer autosave, and single-device session guard.
      */
     public function studentHeartbeat(Request $request, Exam $exam): JsonResponse
@@ -1242,9 +1321,13 @@ class ExamSubmissionController extends Controller
             ]);
         }
 
-        // Persist draft answers for server-side auto-submit recovery
+        // Persist draft answers for server-side auto-submit recovery while enforcing locked MCQ answers
         if ($request->has('draft_answers') && is_array($request->input('draft_answers'))) {
-            $submission->draft_answers = $request->input('draft_answers');
+            $submission->draft_answers = $this->mergeLockedDraftAnswers(
+                $exam,
+                is_array($submission->draft_answers) ? $submission->draft_answers : [],
+                $request->input('draft_answers')
+            );
             $submission->saveQuietly();
         }
 
@@ -1583,6 +1666,16 @@ class ExamSubmissionController extends Controller
                     $request->ip(),
                     $request->userAgent()
                 );
+            }
+
+            // Enforce server-side MCQ answer lock so previously locked selections cannot be altered or cleared on submit
+            if (! empty($submission->draft_answers) && is_array($submission->draft_answers)) {
+                $mergedSubmissionDrafts = $this->mergeLockedDraftAnswers(
+                    $exam,
+                    $submission->draft_answers,
+                    $answersToGrade
+                );
+                $answersToGrade = $this->proctoringService->normalizeDraftAnswersToPayload($mergedSubmissionDrafts);
             }
 
             $submission = $this->proctoringService->gradeAndFinalizeSubmission(

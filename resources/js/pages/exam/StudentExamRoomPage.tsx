@@ -411,25 +411,42 @@ export const StudentExamRoomPage: React.FC = () => {
     };
 
     const handleSelectOption = (questionId: number, optionId: string, isMultiple: boolean) => {
-        const current = answersState[questionId] || { student_answer: [], attachments: [] };
+        const current = answersRef.current[questionId] || { student_answer: [], attachments: [] };
 
         if (!isMultiple) {
-            // Single choice
-            setAnswersState({
-                ...answersState,
-                [questionId]: { ...current, student_answer: [optionId] },
-            });
-        } else {
-            // Multiple choice
-            const exists = current.student_answer.includes(optionId);
-            const next = exists
-                ? current.student_answer.filter(id => id !== optionId)
-                : [...current.student_answer, optionId];
+            // Single choice: once an option is selected, it is permanently locked and cannot be changed or cleared
+            if (current.student_answer.length > 0) {
+                return;
+            }
 
-            setAnswersState({
-                ...answersState,
-                [questionId]: { ...current, student_answer: next },
-            });
+            const nextState = {
+                ...answersRef.current,
+                [questionId]: { ...current, student_answer: [optionId] },
+            };
+            answersRef.current = nextState;
+            setAnswersState(nextState);
+
+            // Persist locked selection to server immediately so page reload cannot unlock it
+            apiClient.post(`/student/exams/${examId}/heartbeat`, {
+                draft_answers: nextState,
+            }).catch(() => {});
+        } else {
+            // Multiple choice: once an option is selected, it cannot be unselected/removed
+            const exists = current.student_answer.includes(optionId);
+            if (exists) {
+                return;
+            }
+
+            const nextState = {
+                ...answersRef.current,
+                [questionId]: { ...current, student_answer: [...current.student_answer, optionId] },
+            };
+            answersRef.current = nextState;
+            setAnswersState(nextState);
+
+            apiClient.post(`/student/exams/${examId}/heartbeat`, {
+                draft_answers: nextState,
+            }).catch(() => {});
         }
     };
 
@@ -1217,11 +1234,17 @@ export const StudentExamRoomPage: React.FC = () => {
 
             {/* Questions Container */}
             <main className="max-w-4xl mx-auto p-4 sm:p-6 space-y-6 mt-4">
+                <div className="p-3.5 rounded-2xl bg-amber-50/90 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 text-amber-900 dark:text-amber-200 text-xs font-semibold flex items-center gap-2.5">
+                    <Lock className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                    <span>দ্রষ্টব্য: কোনো MCQ প্রশ্নের উত্তর একবার সিলেক্ট করলে সেটি লক হয়ে যাবে — পরে আর পরিবর্তন বা সরানো যাবে না।</span>
+                </div>
+
                 {questions.map((q, idx) => {
                     const ans = answersState[q.id] || { student_answer: [], attachments: [] };
                     const isWritten = q.question_type === 'written_paper';
                     const isMultiple = q.question_type === 'multiple_choice';
                     const isFillBlank = q.question_type === 'fill_in_the_blank';
+                    const isSingleMcqLocked = !isWritten && !isFillBlank && !isMultiple && ans.student_answer.length > 0;
 
                     return (
                         <div
@@ -1242,6 +1265,12 @@ export const StudentExamRoomPage: React.FC = () => {
                                             <span className="text-xs font-bold text-emerald-600">
                                                 [{q.marks} Marks]
                                             </span>
+                                            {isSingleMcqLocked && (
+                                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-50 dark:bg-sky-950/60 border border-sky-200 dark:border-sky-800 text-sky-700 dark:text-sky-300 text-[10px] font-bold">
+                                                    <Lock className="w-2.5 h-2.5" />
+                                                    উত্তর লকড
+                                                </span>
+                                            )}
                                         </div>
                                         <MathView
                                             content={q.question_text}
@@ -1283,15 +1312,19 @@ export const StudentExamRoomPage: React.FC = () => {
                                 <div className="pl-0 sm:pl-11 space-y-2.5 pt-1">
                                     {q.options.map((opt, oIdx) => {
                                         const isChecked = ans.student_answer.includes(opt.id);
+                                        const isOptionDisabled = isSingleMcqLocked || (isMultiple && isChecked);
                                         return (
                                             <button
                                                 key={opt.id}
                                                 type="button"
+                                                disabled={isOptionDisabled}
                                                 onClick={() => handleSelectOption(q.id, opt.id, isMultiple)}
                                                 className={`w-full flex items-center gap-3 p-3.5 rounded-2xl border text-left text-sm font-medium transition-all ${
                                                     isChecked
-                                                        ? 'bg-sky-50 dark:bg-sky-950/50 border-sky-500 text-sky-950 dark:text-sky-200 ring-2 ring-sky-500/20'
-                                                        : 'bg-slate-50 dark:bg-slate-800/40 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200'
+                                                        ? 'bg-sky-50 dark:bg-sky-950/50 border-sky-500 text-sky-950 dark:text-sky-200 ring-2 ring-sky-500/20 cursor-default'
+                                                        : isSingleMcqLocked
+                                                        ? 'bg-slate-50/60 dark:bg-slate-800/20 border-slate-200/70 dark:border-slate-800 text-slate-400 dark:text-slate-500 opacity-60 cursor-not-allowed'
+                                                        : 'bg-slate-50 dark:bg-slate-800/40 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 cursor-pointer'
                                                 }`}
                                             >
                                                 <span className={`w-6 h-6 rounded-lg flex items-center justify-center font-bold text-xs shrink-0 transition-colors ${
@@ -1300,6 +1333,12 @@ export const StudentExamRoomPage: React.FC = () => {
                                                     {String.fromCharCode(65 + oIdx)}
                                                 </span>
                                                 <MathView content={opt.text} inline className="flex-1" />
+                                                {isChecked && (
+                                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-600 text-white text-[10px] font-bold shrink-0">
+                                                        <Lock className="w-2.5 h-2.5" />
+                                                        লকড
+                                                    </span>
+                                                )}
                                             </button>
                                         );
                                     })}
