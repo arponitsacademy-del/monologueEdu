@@ -317,19 +317,28 @@ export const LessonPlayerPage: React.FC = () => {
                         </div>
 
                         {/* Downloadable Materials Section */}
-                        {lesson.attachments && lesson.attachments.length > 0 && (
+                        {(() => {
+                            const visibleAttachments = (lesson.attachments || []).filter((att) => {
+                                if (isAdminPreview) return true;
+                                const availableAtDate = att.available_at ? new Date(att.available_at) : null;
+                                const isScheduledFuture = availableAtDate !== null && !Number.isNaN(availableAtDate.getTime()) && availableAtDate.getTime() > Date.now();
+                                return !att.is_locked && !isScheduledFuture;
+                            });
+
+                            if (visibleAttachments.length === 0) return null;
+
+                            return (
                             <div className="bg-slate-900 p-6 rounded-2xl border border-slate-800 space-y-4">
                                 <h3 className="text-base font-bold text-white flex items-center gap-2">
                                     <Paperclip className="w-4 h-4 text-sky-400" />
-                                    <span>স্টাডি ম্যাটেরিয়াল ও রিসোর্স ({lesson.attachments.length})</span>
+                                    <span>স্টাডি ম্যাটেরিয়াল ও রিসোর্স ({visibleAttachments.length})</span>
                                 </h3>
                                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                                    {lesson.attachments.map((att) => {
+                                    {visibleAttachments.map((att) => {
                                         const isLink = att.file_path?.startsWith('http') || att.file_type === 'link' || att.file_type === 'google_drive';
                                         const isDrive = att.file_type === 'google_drive' || att.file_path?.includes('drive.google.com') || att.file_path?.includes('docs.google.com');
                                         const availableAtDate = att.available_at ? new Date(att.available_at) : null;
                                         const isScheduledFuture = availableAtDate !== null && !Number.isNaN(availableAtDate.getTime()) && availableAtDate.getTime() > Date.now();
-                                        const isLocked = Boolean(att.is_locked) || (!isAdminPreview && isScheduledFuture);
                                         const token = localStorage.getItem('auth_token') || '';
                                         const targetUrl = `/api/learning/attachments/${att.id}/download${token ? `?token=${encodeURIComponent(token)}` : ''}`;
 
@@ -341,33 +350,6 @@ export const LessonPlayerPage: React.FC = () => {
                                                 minute: '2-digit',
                                             })
                                             : null;
-
-                                        if (isLocked) {
-                                            return (
-                                                <div
-                                                    key={att.id}
-                                                    title="নির্ধারিত সময়ের আগে এই স্টাডি ম্যাটেরিয়ালটি ডাউনলোড করা যাবে না"
-                                                    className="p-3.5 rounded-xl bg-slate-800/40 border border-amber-500/30 flex items-center justify-between gap-3 cursor-not-allowed select-none opacity-85"
-                                                >
-                                                    <div className="truncate mr-2">
-                                                        <div className="flex items-center gap-1.5">
-                                                            <h4 className="text-xs font-bold text-slate-300 truncate">
-                                                                {att.file_name}
-                                                            </h4>
-                                                        </div>
-                                                        <span className="text-[10px] text-amber-400 font-semibold mt-0.5 flex items-center gap-1">
-                                                            <Clock className="w-3 h-3 shrink-0" />
-                                                            <span>
-                                                                {releaseLabel
-                                                                    ? `${releaseLabel} এ আনলক হবে`
-                                                                    : 'নির্ধারিত সময়ে আনলক হবে'}
-                                                            </span>
-                                                        </span>
-                                                    </div>
-                                                    <Lock className="w-4 h-4 text-amber-400 shrink-0" />
-                                                </div>
-                                            );
-                                        }
 
                                         return (
                                             <a
@@ -384,7 +366,12 @@ export const LessonPlayerPage: React.FC = () => {
                                                         </h4>
                                                     </div>
                                                     <span className="text-[10px] text-slate-400 font-mono mt-0.5 flex items-center gap-1">
-                                                        {isDrive ? (
+                                                        {isAdminPreview && isScheduledFuture ? (
+                                                            <span className="text-amber-400 font-semibold flex items-center gap-1">
+                                                                <Clock className="w-3 h-3 shrink-0" />
+                                                                সিডিউল: {releaseLabel} (শিক্ষার্থীদের জন্য লুকানো)
+                                                            </span>
+                                                        ) : isDrive ? (
                                                             <span className="text-amber-400 font-semibold">Google Drive লিংক</span>
                                                         ) : isLink ? (
                                                             <span className="text-sky-400 font-semibold">ওয়েব লিংক</span>
@@ -403,7 +390,8 @@ export const LessonPlayerPage: React.FC = () => {
                                     })}
                                 </div>
                             </div>
-                        )}
+                            );
+                        })()}
 
                         {/* Threaded Discussion Section */}
                         <div className="space-y-6 pt-6 border-t border-slate-800">

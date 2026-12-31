@@ -2397,7 +2397,7 @@ export const AdminCourseBuilderPage: React.FC = () => {
 
                     {(routineItemType === 'material' || routineItemType === 'class_upload') && (
                         <div className="px-3.5 py-2.5 rounded-xl bg-amber-50 border border-amber-200/80 text-[11px] font-medium text-amber-900">
-                            🔒 নির্ধারিত শুরুর সময়ের আগে শিক্ষার্থীরা এই {routineItemType === 'material' ? 'স্টাডি ম্যাটেরিয়ালটি ডাউনলোড' : 'ক্লাসটি ওপেন'} করতে পারবে না। সময় হলে এটি স্বয়ংক্রিয়ভাবে আনলক হবে।
+                            🔒 নির্ধারিত শুরুর সময়ের আগে শিক্ষার্থীরা এই {routineItemType === 'material' ? 'স্টাডি ম্যাটেরিয়ালটি দেখতে বা ডাউনলোড' : 'ক্লাসটি ওপেন'} করতে পারবে না। সময় হলে এটি স্বয়ংক্রিয়ভাবে প্রকাশিত হবে।
                         </div>
                     )}
 

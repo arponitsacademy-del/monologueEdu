@@ -199,24 +199,30 @@ class EnrollmentController extends Controller
 
         $lesson->load(['attachments', 'section']);
 
-        $formattedAttachments = $lesson->attachments->map(function (LessonAttachment $att) use ($isAdminOrTeacher) {
-            $effectiveAvailableAt = $att->effectiveAvailableAt();
-            $isScheduledFuture = $effectiveAvailableAt !== null && $effectiveAvailableAt->isFuture();
-            $isLockedForUser = $isScheduledFuture && ! $isAdminOrTeacher;
+        $formattedAttachments = $lesson->attachments
+            ->filter(function (LessonAttachment $att) use ($isAdminOrTeacher) {
+                if ($isAdminOrTeacher) {
+                    return true;
+                }
 
-            $data = $att->toArray();
-            $data['formatted_size'] = $att->formatted_size;
-            $data['available_at'] = $effectiveAvailableAt ? $effectiveAvailableAt->toISOString() : null;
-            $data['is_locked'] = $isLockedForUser;
-            $data['is_scheduled'] = $isScheduledFuture;
+                // Hide future-scheduled study materials completely from students until available_at arrives
+                $effectiveAvailableAt = $att->effectiveAvailableAt();
 
-            // Never leak external link URLs or file paths before the scheduled release time
-            if ($isLockedForUser) {
-                $data['file_path'] = null;
-            }
+                return $effectiveAvailableAt === null || ! $effectiveAvailableAt->isFuture();
+            })
+            ->map(function (LessonAttachment $att) use ($isAdminOrTeacher) {
+                $effectiveAvailableAt = $att->effectiveAvailableAt();
+                $isScheduledFuture = $effectiveAvailableAt !== null && $effectiveAvailableAt->isFuture();
 
-            return $data;
-        })->values();
+                $data = $att->toArray();
+                $data['formatted_size'] = $att->formatted_size;
+                $data['available_at'] = $effectiveAvailableAt ? $effectiveAvailableAt->toISOString() : null;
+                $data['is_locked'] = $isScheduledFuture && ! $isAdminOrTeacher;
+                $data['is_scheduled'] = $isScheduledFuture;
+
+                return $data;
+            })
+            ->values();
 
         $lessonPayload = $lesson->toArray();
         $lessonPayload['attachments'] = $formattedAttachments;

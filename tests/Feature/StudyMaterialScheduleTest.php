@@ -96,7 +96,7 @@ class StudyMaterialScheduleTest extends TestCase
             'status' => 'published',
         ]);
 
-        // 1. Student fetches routine: future material MUST be locked and MUST NOT expose link_url
+        // 1. Student fetches routine: future material MUST be completely hidden until start_time arrives
         Sanctum::actingAs($student);
         $routineResponse = $this->getJson('/api/student/routine');
         $routineResponse->assertOk();
@@ -105,12 +105,9 @@ class StudyMaterialScheduleTest extends TestCase
         $futureEvt = $events->firstWhere('id', $futureMaterial->id);
         $releasedEvt = $events->firstWhere('id', $releasedMaterial->id);
 
-        $this->assertNotNull($futureEvt);
-        $this->assertTrue($futureEvt['is_locked']);
-        $this->assertTrue($futureEvt['is_upcoming']);
-        $this->assertNull($futureEvt['action_url']);
-        $this->assertNull($futureEvt['access_url']);
-        $this->assertStringNotContainsString('secret-future-sheet', json_encode($futureEvt));
+        $this->assertNull($futureEvt);
+        $this->assertStringNotContainsString('Organic Chemistry Secret Sheet', json_encode($events));
+        $this->assertStringNotContainsString('secret-future-sheet', json_encode($events));
 
         $this->assertNotNull($releasedEvt);
         $this->assertFalse($releasedEvt['is_locked']);
@@ -165,19 +162,15 @@ class StudyMaterialScheduleTest extends TestCase
         $studentToken = $student->createToken('student-device')->plainTextToken;
         Sanctum::actingAs($student);
 
-        // Lesson API MUST mark attachments locked and redact external link URLs
+        // Lesson API MUST completely hide future-scheduled attachments from students until available_at arrives
         $lessonRes = $this->getJson("/api/learning/{$course->id}/lessons/{$lesson->id}");
         $lessonRes->assertOk();
         $attachments = collect($lessonRes->json('lesson.attachments'));
 
-        $filePayload = $attachments->firstWhere('id', $scheduledFile->id);
-        $linkPayload = $attachments->firstWhere('id', $scheduledLink->id);
-
-        $this->assertTrue($filePayload['is_locked']);
-        $this->assertNull($filePayload['file_path']);
-        $this->assertTrue($linkPayload['is_locked']);
-        $this->assertNull($linkPayload['file_path']);
-        $this->assertStringNotContainsString('secret-drive-link', json_encode($linkPayload));
+        $this->assertNull($attachments->firstWhere('id', $scheduledFile->id));
+        $this->assertNull($attachments->firstWhere('id', $scheduledLink->id));
+        $this->assertStringNotContainsString('Secret Note.pdf', json_encode($attachments));
+        $this->assertStringNotContainsString('secret-drive-link', json_encode($attachments));
 
         // Direct download of BOTH local file and external link MUST return 403 before available_at
         $this->getJson("/api/learning/attachments/{$scheduledFile->id}/download?token={$studentToken}")
@@ -188,19 +181,28 @@ class StudyMaterialScheduleTest extends TestCase
             ->assertStatus(403)
             ->assertJsonPath('is_locked', true);
 
-        // Admin can still download/preview before available_at
+        // Admin can still see and download/preview before available_at
         $adminToken = $admin->createToken('admin-device')->plainTextToken;
         Sanctum::actingAs($admin);
+        $adminLessonRes = $this->getJson("/api/learning/{$course->id}/lessons/{$lesson->id}")->assertOk();
+        $adminAttachments = collect($adminLessonRes->json('lesson.attachments'));
+        $this->assertNotNull($adminAttachments->firstWhere('id', $scheduledFile->id));
+        $this->assertNotNull($adminAttachments->firstWhere('id', $scheduledLink->id));
+
         $this->get("/api/learning/attachments/{$scheduledLink->id}/download?token={$adminToken}")
             ->assertRedirect('https://drive.google.com/file/d/secret-drive-link/view');
 
-        // Admin unlocks attachment via schedule endpoint
+        // Admin unlocks attachment via schedule endpoint (or time arrives)
         $this->patchJson("/api/builder/attachments/{$scheduledLink->id}/schedule", [
             'available_at' => null,
         ])->assertOk();
 
-        // Now student can access the unlocked external link
+        // Now student can see the released attachment in the lesson AND access it
         Sanctum::actingAs($student);
+        $releasedLessonRes = $this->getJson("/api/learning/{$course->id}/lessons/{$lesson->id}")->assertOk();
+        $this->assertNotNull(collect($releasedLessonRes->json('lesson.attachments'))->firstWhere('id', $scheduledLink->id));
+        $this->assertNull(collect($releasedLessonRes->json('lesson.attachments'))->firstWhere('id', $scheduledFile->id));
+
         $this->get("/api/learning/attachments/{$scheduledLink->id}/download?token={$studentToken}")
             ->assertRedirect('https://drive.google.com/file/d/secret-drive-link/view');
     }
@@ -235,7 +237,10 @@ class StudyMaterialScheduleTest extends TestCase
         $studentToken = $student->createToken('student-device')->plainTextToken;
         Sanctum::actingAs($student);
 
-        // Even though attachment.available_at is null, the future routine schedule blocks early download!
+        // Even though attachment.available_at is null, the future routine schedule hides it from the lesson AND blocks early download!
+        $lessonRes = $this->getJson("/api/learning/{$course->id}/lessons/{$lesson->id}")->assertOk();
+        $this->assertNull(collect($lessonRes->json('lesson.attachments'))->firstWhere('id', $attachment->id));
+
         $this->getJson("/api/learning/attachments/{$attachment->id}/download?token={$studentToken}")
             ->assertStatus(403)
             ->assertJsonPath('is_locked', true);

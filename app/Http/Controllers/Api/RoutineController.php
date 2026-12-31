@@ -172,16 +172,24 @@ class RoutineController extends Controller
 
             $routines = $query->orderBy('start_time')->get();
 
+            $isAdminOrTeacher = $user->isAdmin() || $user->isTeacher();
+
             foreach ($routines as $cr) {
                 $start = $cr->start_time;
                 $end = $cr->end_time;
+
+                $isUpcoming = $start ? $start->isFuture() : false;
+
+                // Hide future-scheduled study materials completely from students until their scheduled start_time arrives
+                if ($cr->type === CourseRoutine::TYPE_MATERIAL && $isUpcoming && ! $isAdminOrTeacher) {
+                    continue;
+                }
 
                 $timeInfo = $this->formatBengaliTimeParts($start);
 
                 // Determine styling and labels based on type
                 $typeConfig = $this->getTypeConfig($cr->type, $cr->subject, $cr->title, $cr->course?->title);
 
-                $isUpcoming = $start ? $start->isFuture() : false;
                 $isScheduleGated = in_array($cr->type, [CourseRoutine::TYPE_MATERIAL, CourseRoutine::TYPE_CLASS_UPLOAD], true);
                 $isLocked = $isScheduleGated && $isUpcoming;
 
