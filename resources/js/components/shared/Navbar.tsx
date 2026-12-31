@@ -5,6 +5,7 @@ import { useLanguage } from '../../context/LanguageContext';
 import { useSettings } from '../../context/SettingsContext';
 import { useTheme } from '../../context/ThemeContext';
 import { getLocalizedText } from '../../utils/localization';
+import { showMotionToast } from '../../utils/motion';
 import { apiClient } from '../../api/client';
 import {
     Home,
@@ -530,10 +531,14 @@ export const Navbar: React.FC = () => {
                             {headerSettings?.show_theme_toggle !== false && (
                                 <button
                                     type="button"
-                                    onClick={toggleTheme}
+                                    onClick={() => {
+                                        const nextDark = !isDark;
+                                        toggleTheme();
+                                        showMotionToast(nextDark ? 'ডার্ক মোড চালু হয়েছে 🌙' : 'লাইট মোড চালু হয়েছে ☀️');
+                                    }}
                                     aria-label="Toggle theme"
                                     title={isDark ? 'লাইট মোড' : 'ডার্ক মোড'}
-                                    className="w-9 h-9 rounded-full border border-[var(--border)] bg-[var(--surface)] grid place-items-center text-[var(--text-secondary)] hover:text-[var(--brand-orange)] hover:border-[var(--brand-orange-border)] transition-all cursor-pointer"
+                                    className="w-9 h-9 rounded-full border border-[var(--border)] bg-[var(--surface)] grid place-items-center text-[var(--text-secondary)] hover:text-[var(--brand-orange)] hover:border-[var(--brand-orange-border)] hover:rotate-12 transition-all duration-300 cursor-pointer"
                                 >
                                     {isDark ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4" />}
                                 </button>

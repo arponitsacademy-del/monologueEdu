@@ -145,12 +145,12 @@ const HeroBlock: React.FC<{ block: PageBlock; isBuilder?: boolean }> = ({ block 
 
     return (
         <section className="relative overflow-hidden py-12 sm:py-16 lg:py-20 bg-[var(--bg-alt)] border-b border-[var(--border)] transition-colors duration-200">
-            <div aria-hidden="true" className="pointer-events-none absolute -top-24 -left-24 w-96 h-96 rounded-full bg-blue-500/15 blur-3xl animate-aurora-a" />
-            <div aria-hidden="true" className="pointer-events-none absolute -bottom-24 -right-24 w-96 h-96 rounded-full bg-orange-500/15 blur-3xl animate-aurora-b" />
+            <div aria-hidden="true" className="pointer-events-none absolute -top-24 -left-24 w-96 h-96 rounded-full bg-blue-500/20 blur-3xl animate-aurora-a" />
+            <div aria-hidden="true" className="pointer-events-none absolute -bottom-24 -right-24 w-96 h-96 rounded-full bg-orange-500/20 blur-3xl animate-aurora-b" />
             <div className="relative z-10 max-w-[1240px] mx-auto px-5">
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
                     {/* Left Text */}
-                    <div className="lg:col-span-7 space-y-6 text-center lg:text-left">
+                    <div className="lg:col-span-7 space-y-6 text-center lg:text-left animate-pop-in">
                         {badge && (
                             <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[var(--brand-orange-soft)] border border-[var(--brand-orange-border)] text-[var(--brand-orange)] text-xs font-bold">
                                 <Sparkles className="w-3.5 h-3.5" />
@@ -209,14 +209,14 @@ const HeroBlock: React.FC<{ block: PageBlock; isBuilder?: boolean }> = ({ block 
                     </div>
 
                     {/* Right Hero Visual Card */}
-                    <div className="lg:col-span-5 relative">
-                        <div className="relative rounded-[28px] overflow-hidden border border-[var(--border)] shadow-2xl bg-[var(--surface)]">
+                    <div className="lg:col-span-5 relative animate-pop-in" style={{ animationDelay: '120ms' }}>
+                        <div className="relative rounded-[28px] overflow-hidden border border-[var(--border)] shadow-2xl bg-[var(--surface)] group">
                             <img
                                 src="/assets/hero-student.jpg"
                                 alt="Monologue Edu Student Learning"
-                                className="w-full aspect-[4/4.3] object-cover object-top"
+                                className="w-full aspect-[4/4.3] object-cover object-top group-hover:scale-[1.03] transition-transform duration-700"
                             />
-                            <div className="absolute inset-x-4 bottom-4 rounded-2xl p-3.5 bg-slate-950/75 backdrop-blur-md border border-white/15 text-white flex items-center justify-between gap-3">
+                            <div className="absolute inset-x-4 bottom-4 rounded-2xl p-3.5 bg-slate-950/75 backdrop-blur-md border border-white/15 text-white flex items-center justify-between gap-3 animate-float-slow">
                                 <div className="flex items-center gap-3 min-w-0">
                                     <span className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#1E3A8A] to-[#FD731C] grid place-items-center shrink-0">
                                         <Sparkles className="w-5 h-5" />

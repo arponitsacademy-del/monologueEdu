@@ -4,8 +4,9 @@ import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { useSettings } from '../../context/SettingsContext';
 import { apiClient } from '../../api/client';
-import { User, Phone, Mail, Lock, BookOpen, AlertCircle, ArrowRight, CheckCircle2 } from 'lucide-react';
+import { User, Phone, Mail, Lock, BookOpen, AlertCircle, ArrowRight, CheckCircle2, Smartphone } from 'lucide-react';
 import { Modal } from '../../components/ui/Modal';
+import { burstConfetti, showMotionToast } from '../../utils/motion';
 
 export const RegisterPage: React.FC = () => {
     const { login } = useAuth();
@@ -83,6 +84,8 @@ export const RegisterPage: React.FC = () => {
             });
 
             if (data.token && data.user) {
+                burstConfetti();
+                showMotionToast('অভিনন্দন! অ্যাকাউন্ট ভেরিফিকেশন সম্পন্ন হয়েছে 🎉');
                 login(data.token, data.user);
                 setShowOtpModal(false);
                 navigate('/student');
@@ -275,6 +278,12 @@ export const RegisterPage: React.FC = () => {
                 maxWidth="sm"
             >
                 <form onSubmit={handleVerifyOtp} className="space-y-4">
+                    <div className="relative w-16 h-16 mx-auto grid place-items-center">
+                        <span className="absolute inset-0 rounded-full border-2 border-blue-500/35 animate-ping" />
+                        <div className="relative w-14 h-14 rounded-2xl bg-gradient-to-br from-[#1E3A8A] via-[#2563EB] to-[#FD731C] text-white grid place-items-center shadow-lg">
+                            <Smartphone className="w-7 h-7" />
+                        </div>
+                    </div>
                     <div className="text-center space-y-1">
                         <p className="text-xs text-slate-600 dark:text-slate-300">
                             A 6-digit OTP code has been sent to <span className="font-bold text-slate-800 dark:text-slate-100">{phone}</span>.

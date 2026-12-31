@@ -23,6 +23,7 @@ import {
     Zap
 } from 'lucide-react';
 import { getStoredReferralCode, setStoredReferralCode, clearStoredReferralCode } from '../../utils/referralTracker';
+import { burstConfetti, showMotionToast } from '../../utils/motion';
 
 const DEFAULT_MANUAL_SETTINGS: ManualPaymentSettings = {
     bkash: {
@@ -219,6 +220,8 @@ export const CheckoutPage: React.FC = () => {
             if (res.data.valid) {
                 setAppliedCoupon(res.data);
                 setCouponMessage({ type: 'success', text: res.data.message || 'Coupon applied successfully!' });
+                burstConfetti();
+                showMotionToast('কুপন সফলভাবে প্রয়োগ হয়েছে! 🎉');
             } else {
                 setCouponMessage({ type: 'error', text: res.data.message || 'Invalid coupon.' });
             }

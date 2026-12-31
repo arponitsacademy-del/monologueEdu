@@ -4,6 +4,7 @@ import { apiClient, formatBDT, getImageUrl } from '../../api/client';
 import { Course } from '../../types';
 import { MathView } from '../../components/shared/MathView';
 import { useAuth } from '../../context/AuthContext';
+import { burstConfetti, showMotionToast } from '../../utils/motion';
 import {
     BookOpen,
     Users,
@@ -118,6 +119,7 @@ export const CourseDetailsPage: React.FC = () => {
     const handleCopyAccessKey = (key: string) => {
         navigator.clipboard?.writeText(key);
         setCopiedAccessKey(true);
+        showMotionToast('অ্যাক্সেস কী কপি হয়েছে! 📋');
         setTimeout(() => setCopiedAccessKey(false), 2500);
     };
 
@@ -207,13 +209,20 @@ export const CourseDetailsPage: React.FC = () => {
             ? course.categories[0].name
             : 'অনলাইন ব্যাচ';
 
-    const handleApplyCoupon = () => {
+    const handleApplyCoupon = (e?: React.MouseEvent<HTMLButtonElement>) => {
         if (navigator.clipboard && promoCoupon) {
             navigator.clipboard.writeText(promoCoupon).catch(() => {});
         }
+        if (e) {
+            const r = e.currentTarget.getBoundingClientRect();
+            burstConfetti(r.left + r.width / 2, r.top);
+        } else {
+            burstConfetti();
+        }
+        showMotionToast(`কুপন ${promoCoupon} প্রয়োগ হয়েছে! 🎉`);
         setCopiedCoupon(true);
         setTimeout(() => setCopiedCoupon(false), 2500);
-        navigate(`/checkout/${course.slug}?coupon=${promoCoupon}`);
+        setTimeout(() => navigate(`/checkout/${course.slug}?coupon=${promoCoupon}`), 450);
     };
 
     const checkoutDest = `/checkout/${course.slug}${promoCoupon ? `?coupon=${promoCoupon}` : ''}`;
@@ -663,16 +672,24 @@ export const CourseDetailsPage: React.FC = () => {
                                         {isTimerActive && (
                                             <div className="rounded-2xl p-3 border-[1.5px] border-dashed border-sky-400 bg-sky-50/70 dark:bg-blue-950/30 space-y-2.5">
                                                 <div className="flex items-center justify-between gap-2">
-                                                    <span className="px-2.5 py-1 rounded-full bg-[var(--surface)] border border-sky-300 text-sky-600 dark:text-sky-300 font-en-num text-xs font-extrabold truncate max-w-[130px]">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => {
+                                                            navigator.clipboard?.writeText(promoCoupon).catch(() => {});
+                                                            showMotionToast(`কুপন ${promoCoupon} কপি হয়েছে! 📋`);
+                                                        }}
+                                                        className="px-2.5 py-1 rounded-full bg-[var(--surface)] border border-sky-300 text-sky-600 dark:text-sky-300 font-en-num text-xs font-extrabold truncate max-w-[130px] cursor-pointer hover:scale-105 transition-transform"
+                                                        title="ক্লিক করে কপি করো"
+                                                    >
                                                         {promoCoupon}
-                                                    </span>
+                                                    </button>
                                                     <span className="text-sm font-extrabold text-[var(--brand-orange)] whitespace-nowrap">
                                                         {discountText}
                                                     </span>
                                                     <button
                                                         type="button"
-                                                        onClick={handleApplyCoupon}
-                                                        className="px-3 py-1 rounded-full text-xs font-bold text-white bg-gradient-to-r from-[#FD731C] to-[#EA580C] cursor-pointer whitespace-nowrap"
+                                                        onClick={(e) => handleApplyCoupon(e)}
+                                                        className="px-3 py-1 rounded-full text-xs font-bold text-white bg-gradient-to-r from-[#FD731C] to-[#EA580C] hover:brightness-105 cursor-pointer whitespace-nowrap transition-all"
                                                     >
                                                         {copiedCoupon ? '✓ প্রযুক্ত' : 'প্রয়োগ করো'}
                                                     </button>

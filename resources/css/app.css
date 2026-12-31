@@ -165,9 +165,20 @@ body, input, textarea, select, button {
 .animate-aurora-a { animation: auroraDriftA 14s ease-in-out infinite alternate; }
 .animate-aurora-b { animation: auroraDriftB 17s ease-in-out infinite alternate; }
 
+@keyframes floatSlow {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-7px); }
+}
+
+.animate-float-slow { animation: floatSlow 5s ease-in-out infinite; }
+
 @keyframes livePulse {
     0% { transform: scale(0.75); opacity: 0.9; }
     100% { transform: scale(2.1); opacity: 0; }
+}
+
+.pulse-ring {
+    position: relative;
 }
 
 .pulse-ring::after {
@@ -186,6 +197,30 @@ body, input, textarea, select, button {
 }
 
 .animate-pop-in { animation: popIn 420ms var(--ease) both; }
+
+/* Confetti Particle */
+.confetti-piece {
+    position: fixed;
+    width: 9px;
+    height: 9px;
+    border-radius: 2px;
+    z-index: 300;
+    pointer-events: none;
+    animation: confettiFall 1150ms var(--ease) forwards;
+}
+
+@keyframes confettiFall {
+    0% { opacity: 1; transform: translate(0, 0) rotate(0deg) scale(1); }
+    100% { opacity: 0; transform: translate(var(--dx), var(--dy)) rotate(var(--rot)) scale(0.4); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+    }
+}
 
 .footer-grid-pattern {
     background-image: radial-gradient(rgba(148, 163, 184, 0.22) 1px, transparent 1px);
