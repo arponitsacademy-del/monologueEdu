@@ -507,18 +507,15 @@ export const Navbar: React.FC = () => {
 
                         {/* Right Utility Command Dock */}
                         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-                            {/* Ctrl+K Search Pill */}
+                            {/* Search Pill */}
                             <button
                                 type="button"
                                 onClick={() => setSearchModalOpen(true)}
                                 aria-label="Quick Search"
-                                className="hidden xl:flex items-center gap-2 h-9 pl-3 pr-2 rounded-full border border-[var(--border)] bg-[var(--bg)]/80 hover:border-[var(--brand-blue-border)] hover:bg-[var(--brand-blue-soft)] text-[var(--text-muted)] hover:text-[var(--brand-blue)] text-xs font-semibold transition-all cursor-pointer"
+                                className="hidden xl:flex items-center gap-2 h-9 px-3.5 rounded-full border border-[var(--border)] bg-[var(--bg)]/80 hover:border-[var(--brand-blue-border)] hover:bg-[var(--brand-blue-soft)] text-[var(--text-muted)] hover:text-[var(--brand-blue)] text-xs font-semibold transition-all cursor-pointer"
                             >
                                 <Search className="w-3.5 h-3.5" />
                                 <span>খুঁজো...</span>
-                                <kbd className="font-en-num px-1.5 py-0.5 rounded bg-[var(--surface)] border border-[var(--border)] text-[10px] text-[var(--text-secondary)]">
-                                    ⌘K
-                                </kbd>
                             </button>
                             <button
                                 type="button"
