@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect } from 'react';
+import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
 import { Language, translations, TranslationStructure } from '../i18n/translations';
 
 interface LanguageContextType {
@@ -8,29 +8,52 @@ interface LanguageContextType {
     t: TranslationStructure;
 }
 
-const defaultContext: LanguageContextType = {
-    language: 'en',
+const STORAGE_KEY = 'monologue_lang';
+
+const LanguageContext = createContext<LanguageContextType>({
+    language: 'bn',
     setLanguage: () => {},
     toggleLanguage: () => {},
-    t: translations.en,
-};
-
-const LanguageContext = createContext<LanguageContextType>(defaultContext);
+    t: translations.bn,
+});
 
 export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-    useEffect(() => {
-        document.documentElement.lang = 'en';
+    const [language, setLanguageState] = useState<Language>(() => {
+        if (typeof window === 'undefined') return 'bn';
         try {
-            localStorage.removeItem('novonex_language');
+            const saved = localStorage.getItem(STORAGE_KEY);
+            if (saved === 'en' || saved === 'bn') return saved;
         } catch (_) {}
+        return 'bn';
+    });
+
+    useEffect(() => {
+        document.documentElement.lang = language;
+        try {
+            localStorage.setItem(STORAGE_KEY, language);
+        } catch (_) {}
+    }, [language]);
+
+    const setLanguage = useCallback((lang: Language) => {
+        setLanguageState(lang);
     }, []);
 
+    const toggleLanguage = useCallback(() => {
+        setLanguageState((prev) => (prev === 'bn' ? 'en' : 'bn'));
+    }, []);
+
+    const value: LanguageContextType = {
+        language,
+        setLanguage,
+        toggleLanguage,
+        t: translations[language] || translations.bn,
+    };
+
     return (
-        <LanguageContext.Provider value={defaultContext}>
+        <LanguageContext.Provider value={value}>
             {children}
         </LanguageContext.Provider>
     );
 };
 
 export const useLanguage = () => useContext(LanguageContext);
-

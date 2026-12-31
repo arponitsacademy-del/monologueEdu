@@ -22,12 +22,12 @@ function getSystemTheme(): ResolvedTheme {
 
 export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
     const [theme, setThemeState] = useState<Theme>(() => {
-        if (typeof window === 'undefined') return 'system';
+        if (typeof window === 'undefined') return 'light';
         const saved = localStorage.getItem(STORAGE_KEY);
         if (saved === 'light' || saved === 'dark' || saved === 'system') {
             return saved;
         }
-        return 'system';
+        return 'light';
     });
 
     const [systemTheme, setSystemTheme] = useState<ResolvedTheme>(getSystemTheme);
@@ -55,10 +55,11 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const resolvedTheme: ResolvedTheme = theme === 'system' ? systemTheme : theme;
     const isDark = resolvedTheme === 'dark';
 
-    // Apply or remove .dark class on documentElement
+    // Apply or remove .dark class and data-theme on documentElement
     useEffect(() => {
         if (typeof document === 'undefined') return;
         const root = document.documentElement;
+        root.setAttribute('data-theme', resolvedTheme);
         if (resolvedTheme === 'dark') {
             root.classList.add('dark');
         } else {

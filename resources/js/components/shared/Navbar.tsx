@@ -28,6 +28,7 @@ import {
     Sun,
     Moon,
     ShoppingBag,
+    Globe,
 } from 'lucide-react';
 import { HeaderMenuItem } from '../../types';
 
@@ -94,7 +95,7 @@ const DEFAULT_NAV_ITEMS: HeaderMenuItem[] = [
 
 export const Navbar: React.FC = () => {
     const { user, logout } = useAuth();
-    const { language } = useLanguage();
+    const { language, toggleLanguage } = useLanguage();
     const { settings, loading } = useSettings();
     const { isDark, toggleTheme } = useTheme();
     const navigate = useNavigate();
@@ -335,38 +336,30 @@ export const Navbar: React.FC = () => {
     return (
         <>
             {/* Top Slim Live Status & Announcement Strip */}
-            {headerSettings?.announcement_enabled && announcementText && !announcementDismissed && (
+            {!announcementDismissed && (
                 <div
-                    style={headerSettings.announcement_bg ? { backgroundColor: headerSettings.announcement_bg } : undefined}
+                    style={headerSettings?.announcement_enabled && headerSettings.announcement_bg ? { backgroundColor: headerSettings.announcement_bg } : undefined}
                     className="relative z-[60] bg-gradient-to-r from-[#0B1120] via-[#1E3A8A] to-[#9A3412] text-white text-xs sm:text-[13px] font-medium"
                 >
                     <div className="max-w-[1240px] mx-auto px-4 pr-11 py-2 flex items-center justify-center gap-2 sm:gap-3 flex-wrap text-center">
                         <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/20 border border-emerald-400/35 px-2.5 py-0.5 text-[11px] font-bold text-emerald-200">
                             <span className="relative w-1.5 h-1.5 rounded-full bg-emerald-400 pulse-ring" />
-                            ভর্তি চলছে
+                            {language === 'en' ? 'LIVE BATCH' : 'ভর্তি চলছে'}
                         </span>
-                        <span className="text-white/95">{announcementText}</span>
-                        {headerSettings.announcement_link && (
-                            headerSettings.announcement_link.startsWith('http') ? (
-                                <a
-                                    href={headerSettings.announcement_link}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="inline-flex items-center gap-1 rounded-full bg-white/15 hover:bg-white/25 border border-white/25 px-2.5 py-0.5 text-[11px] font-bold text-amber-200 transition-colors"
-                                >
-                                    <span>বিস্তারিত দেখুন</span>
-                                    <ChevronRight className="w-3 h-3" />
-                                </a>
-                            ) : (
-                                <Link
-                                    to={headerSettings.announcement_link}
-                                    className="inline-flex items-center gap-1 rounded-full bg-white/15 hover:bg-white/25 border border-white/25 px-2.5 py-0.5 text-[11px] font-bold text-amber-200 transition-colors"
-                                >
-                                    <span>বিস্তারিত দেখুন</span>
-                                    <ChevronRight className="w-3 h-3" />
-                                </Link>
-                            )
-                        )}
+                        <span className="text-white/95">
+                            {headerSettings?.announcement_enabled && announcementText
+                                ? announcementText
+                                : language === 'en'
+                                ? 'HSC, DU Admission & Job Prep live batches are now open!'
+                                : 'HSC, DU অ্যাডমিশন ও জব প্রস্তুতির নতুন লাইভ ব্যাচে ভর্তি চলছে!'}
+                        </span>
+                        <Link
+                            to={headerSettings?.announcement_enabled && headerSettings.announcement_link ? headerSettings.announcement_link : '/courses'}
+                            className="inline-flex items-center gap-1 rounded-full bg-white/15 hover:bg-white/25 border border-white/25 px-2.5 py-0.5 text-[11px] font-bold text-amber-200 transition-colors"
+                        >
+                            <span>{language === 'en' ? 'View Courses' : 'কোর্সগুলো দেখুন'}</span>
+                            <ChevronRight className="w-3 h-3" />
+                        </Link>
                     </div>
                     <button
                         type="button"
@@ -589,6 +582,21 @@ export const Navbar: React.FC = () => {
                                 <Search className="w-4 h-4" />
                             </button>
 
+                            {/* Language Pill */}
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    const nextLang = language === 'bn' ? 'en' : 'bn';
+                                    toggleLanguage();
+                                    showMotionToast(nextLang === 'en' ? 'Switched to English' : 'বাংলা ভাষা চালু হয়েছে');
+                                }}
+                                aria-label="Switch language"
+                                className="hidden sm:inline-flex items-center gap-1 h-9 px-2.5 rounded-full border border-[var(--border)] bg-[var(--surface)] hover:border-[var(--brand-blue-border)] hover:bg-[var(--brand-blue-soft)] text-[var(--text-primary)] hover:text-[var(--brand-blue)] text-xs font-en-num font-bold transition-all cursor-pointer"
+                            >
+                                <Globe className="w-3.5 h-3.5" />
+                                <span>{language === 'bn' ? 'EN' : 'বাংলা'}</span>
+                            </button>
+
                             {/* Theme Toggle */}
                             {headerSettings?.show_theme_toggle !== false && (
                                 <button
@@ -723,7 +731,7 @@ export const Navbar: React.FC = () => {
                                     to="/login"
                                     className="hidden sm:inline-flex items-center gap-1.5 h-9 px-4 rounded-full bg-[var(--brand-blue)] hover:bg-[var(--brand-blue-hover)] text-white text-[13px] font-semibold shadow-glow-blue hover:-translate-y-0.5 transition-all whitespace-nowrap"
                                 >
-                                    <span>লগইন</span>
+                                    <span>{language === 'en' ? 'Log in' : 'লগইন'}</span>
                                 </Link>
                             )}
 
@@ -865,19 +873,20 @@ export const Navbar: React.FC = () => {
                                 </>
                             ) : (
                                 <div className="grid grid-cols-2 gap-2 w-full">
+                                    <button
+                                        type="button"
+                                        onClick={() => toggleLanguage()}
+                                        className="flex items-center justify-center gap-1.5 h-10 rounded-full border border-[var(--border-strong)] bg-[var(--surface)] text-sm font-bold text-[var(--text-primary)] cursor-pointer"
+                                    >
+                                        <Globe className="w-4 h-4" />
+                                        <span>{language === 'bn' ? 'English (EN)' : 'বাংলা (BN)'}</span>
+                                    </button>
                                     <Link
                                         to="/login"
                                         onClick={() => setMobileMenuOpen(false)}
                                         className="flex items-center justify-center gap-1.5 h-10 rounded-full bg-[var(--brand-blue)] text-white text-sm font-semibold shadow-glow-blue"
                                     >
-                                        <span>লগইন</span>
-                                    </Link>
-                                    <Link
-                                        to="/courses"
-                                        onClick={() => setMobileMenuOpen(false)}
-                                        className="flex items-center justify-center gap-1.5 h-10 rounded-full bg-gradient-to-r from-[#FD731C] to-[#EA580C] text-white text-sm font-semibold shadow-glow-orange"
-                                    >
-                                        <span>কোর্সগুলো দেখো</span>
+                                        <span>{language === 'en' ? 'Log in' : 'লগইন'}</span>
                                     </Link>
                                 </div>
                             )}
