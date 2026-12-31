@@ -10,7 +10,6 @@ import {
     MessageCircle,
     Phone,
     ShieldCheck,
-    Sparkles,
 } from 'lucide-react';
 import { useLanguage } from '../../context/LanguageContext';
 import { useSettings } from '../../context/SettingsContext';
@@ -108,7 +107,6 @@ export const Footer: React.FC = () => {
                     <div className="relative z-10 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6">
                         <div className="max-w-xl">
                             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/15 border border-white/25 text-xs font-bold mb-3">
-                                <Sparkles className="w-3.5 h-3.5 text-amber-300" />
                                 <span>মনোলগ এডু লার্নিং ক্যাম্পাস</span>
                             </div>
                             <h2 className="text-2xl sm:text-3xl font-bold leading-snug mb-2">

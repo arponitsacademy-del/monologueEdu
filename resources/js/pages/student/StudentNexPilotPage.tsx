@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+﻿import React, { useState, useEffect, useRef } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { apiClient } from '../../api/client';
 import {
@@ -260,7 +260,6 @@ export const StudentNexPilotPage: React.FC = () => {
                             : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 hover:bg-white/50'
                             }`}
                     >
-                        <Sparkles className="w-4 h-4 text-amber-300" />
                         <span className="text-sm">Practice</span>
                         <span className={`px-2 py-0.5 text-[10px] font-bold rounded-full ${activeMode === 'practice' ? 'bg-white/20 text-white' : 'bg-slate-200 dark:bg-slate-800 text-slate-700'
                             }`}>

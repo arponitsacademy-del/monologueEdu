@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+﻿import React, { useState, useEffect, useRef } from 'react';
 import { apiClient } from '../../api/client';
 import { CoursePurchaseSmsSetting, CourseSmsTemplate } from '../../types';
 import { 
@@ -706,7 +706,6 @@ export const AdminAutoSmsPushPage: React.FC = () => {
                     {/* Placeholder Tags Pills */}
                     <div>
                         <label className="block text-xs font-bold text-slate-700 mb-1.5 flex items-center gap-1.5">
-                            <Sparkles className="w-3.5 h-3.5 text-sky-600" />
                             <span>Click to Insert Dynamic Placeholders:</span>
                         </label>
                         <div className="flex flex-wrap gap-1.5">

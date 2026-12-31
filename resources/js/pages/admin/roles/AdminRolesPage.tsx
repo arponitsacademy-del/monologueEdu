@@ -26,8 +26,7 @@ import {
     Palette,
     BarChart3,
     Settings,
-    Bot,
-    Sparkles
+    Bot
 } from 'lucide-react';
 
 const ICON_MAP: Record<string, React.ElementType> = {
@@ -44,7 +43,7 @@ const ICON_MAP: Record<string, React.ElementType> = {
     BarChart3,
     Settings,
     Bot,
-    Sparkles,
+    Sparkles: Bot,
     Layers,
     Shield,
 };

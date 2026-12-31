@@ -13,7 +13,6 @@ import {
     PlayCircle,
     Check,
     Lock,
-    Sparkles,
     ChevronDown,
     ChevronUp,
     ArrowRight,
@@ -26,6 +25,7 @@ import {
     Minus,
     MonitorSmartphone,
     Video,
+    ShieldCheck,
 } from 'lucide-react';
 
 const DEFAULT_FEATURES = [
@@ -303,7 +303,7 @@ export const CourseDetailsPage: React.FC = () => {
                                     { icon: Video, txt: `${course.lessons_count || 0} টি ক্লাস` },
                                     { icon: Users, txt: `${totalEnrolled.toLocaleString('en-US')} শিক্ষার্থী` },
                                     ...(course.class_starts_at ? [{ icon: Clock, txt: `ক্লাস শুরু: ${course.class_starts_at}` }] : []),
-                                    { icon: Sparkles, txt: '24/7 AI সাপোর্ট' },
+                                    { icon: ShieldCheck, txt: '24/7 AI সাপোর্ট' },
                                 ].map((pill) => {
                                     const Icon = pill.icon;
                                     return (
@@ -778,7 +778,7 @@ export const CourseDetailsPage: React.FC = () => {
                                             {[
                                                 { icon: Video, title: 'Full HD ক্লাস', sub: 'লাইভ ও রেকর্ডেড', cls: 'bg-blue-50 text-blue-800 dark:bg-blue-950/40 dark:text-blue-300' },
                                                 { icon: FileText, title: 'PDF লেকচার শিট', sub: 'অধ্যায়ভিত্তিক নোট', cls: 'bg-orange-50 text-orange-600 dark:bg-orange-950/40 dark:text-orange-300' },
-                                                { icon: Sparkles, title: 'AI সাপোর্ট', sub: '২৪/৭ ডাউট সলভ', cls: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950/40 dark:text-emerald-300' },
+                                                { icon: ShieldCheck, title: 'AI সাপোর্ট', sub: '২৪/৭ ডাউট সলভ', cls: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950/40 dark:text-emerald-300' },
                                                 { icon: MonitorSmartphone, title: 'সব ডিভাইসে', sub: 'ফোন ও ল্যাপটপ', cls: 'bg-indigo-50 text-indigo-600 dark:bg-indigo-950/40 dark:text-indigo-300' },
                                             ].map((tile) => {
                                                 const Icon = tile.icon;

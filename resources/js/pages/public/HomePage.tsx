@@ -15,7 +15,6 @@ import {
     Cpu,
     Play,
     ShieldCheck,
-    Sparkles,
     Video,
 } from 'lucide-react';
 
@@ -166,7 +165,6 @@ export const HomePage: React.FC = () => {
                 <div className="relative z-10 max-w-[1240px] mx-auto px-5 grid lg:grid-cols-12 gap-10 items-center">
                     <div className="lg:col-span-7 space-y-6 animate-pop-in">
                         <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[var(--brand-orange-soft)] border border-[var(--brand-orange-border)] text-[var(--brand-orange)] text-xs font-bold">
-                            <Sparkles className="w-3.5 h-3.5" />
                             <span>বাংলাদেশের আধুনিকতম স্টুডেন্ট-ফ্রেন্ডলি এডটেক</span>
                         </div>
 
@@ -190,7 +188,6 @@ export const HomePage: React.FC = () => {
                                 to="/student/exams"
                                 className="inline-flex items-center gap-2 px-6 py-3.5 rounded-full bg-gradient-to-r from-[#FD731C] to-[#EA580C] text-white text-sm font-bold shadow-glow-orange hover:-translate-y-0.5 transition-all"
                             >
-                                <Sparkles className="w-4 h-4" />
                                 <span>অনলাইন এক্সাম দাও</span>
                             </Link>
                         </div>
@@ -225,7 +222,7 @@ export const HomePage: React.FC = () => {
                             <div className="absolute inset-x-4 bottom-4 rounded-2xl p-3.5 bg-slate-950/75 backdrop-blur-md border border-white/15 text-white flex items-center justify-between gap-3 animate-float-slow">
                                 <div className="flex items-center gap-3">
                                     <span className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#1E3A8A] to-[#FD731C] grid place-items-center shrink-0">
-                                        <Sparkles className="w-5 h-5" />
+                                        <Cpu className="w-5 h-5" />
                                     </span>
                                     <div>
                                         <div className="text-sm font-bold">24/7 AI Study Tutor</div>
@@ -428,7 +425,6 @@ export const HomePage: React.FC = () => {
                 <div className="rounded-[28px] p-8 sm:p-12 bg-gradient-to-br from-[#0F172A] via-[#1E3A8A] to-[#EA580C] text-white shadow-2xl grid lg:grid-cols-12 gap-8 items-center">
                     <div className="lg:col-span-8 space-y-4">
                         <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/15 border border-white/25 text-xs font-bold">
-                            <Sparkles className="w-3.5 h-3.5 text-amber-300" />
                             Smart Learning &amp; Live Exam Hall
                         </span>
                         <h2 className="text-2xl sm:text-4xl font-bold leading-snug">

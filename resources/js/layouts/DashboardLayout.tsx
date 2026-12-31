@@ -186,7 +186,7 @@ export const DashboardLayout: React.FC = () => {
                 { 
                     title: 'AI', 
                     path: '/admin/ai', 
-                    icon: Sparkles,
+                    icon: Bot,
                     permission: 'ai.manage',
                     children: [
                         { title: 'AI Configuration', path: '/admin/ai/configuration', permission: 'ai.manage' },

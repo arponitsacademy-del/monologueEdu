@@ -19,7 +19,6 @@ import {
     X,
     LogOut,
     ChevronDown,
-    Sparkles,
     PhoneCall,
     Shield,
     Bell,
@@ -280,7 +279,7 @@ export const Navbar: React.FC = () => {
         if (item.label.includes('বই') || item.label.toLowerCase().includes('book')) return <ShoppingBag className={cls} />;
         if (item.url.includes('exam')) return <FileText className={cls} />;
         if (item.url.includes('contact')) return <Users className={cls} />;
-        return <Sparkles className={cls} />;
+        return <BookOpen className={cls} />;
     };
 
     const isItemActive = (item: HeaderMenuItem) => {
@@ -445,7 +444,6 @@ export const Navbar: React.FC = () => {
                                                                     className="flex items-center justify-between gap-2.5 px-4 py-2.5 text-xs font-semibold text-[var(--text-secondary)] hover:bg-[var(--brand-blue-soft)] hover:text-[var(--brand-blue)] transition-colors"
                                                                 >
                                                                     <span className="flex items-center gap-2">
-                                                                        <Sparkles className="w-3.5 h-3.5 text-[var(--brand-orange)] shrink-0" />
                                                                         <span>{subLabel}</span>
                                                                     </span>
                                                                     <ExternalLink className="w-3 h-3 opacity-60" />
@@ -456,7 +454,6 @@ export const Navbar: React.FC = () => {
                                                                     to={sub.url}
                                                                     className="flex items-center gap-2.5 px-4 py-2.5 text-xs font-semibold text-[var(--text-secondary)] hover:bg-[var(--brand-blue-soft)] hover:text-[var(--brand-blue)] transition-colors"
                                                                 >
-                                                                    <Sparkles className="w-3.5 h-3.5 text-[var(--brand-orange)] shrink-0" />
                                                                     <span>{subLabel}</span>
                                                                 </Link>
                                                             );
@@ -553,7 +550,6 @@ export const Navbar: React.FC = () => {
                                         rel="noopener noreferrer"
                                         className="hidden md:inline-flex items-center gap-1 h-9 px-3.5 rounded-full text-xs font-bold text-[var(--brand-orange)] bg-[var(--brand-orange-soft)] border border-[var(--brand-orange-border)] hover:brightness-95 transition-all"
                                     >
-                                        <Sparkles className="w-3.5 h-3.5" />
                                         <span>{ctaButtonText}</span>
                                     </a>
                                 ) : (
@@ -561,7 +557,6 @@ export const Navbar: React.FC = () => {
                                         to={headerSettings.cta_button_link || '/courses'}
                                         className="hidden md:inline-flex items-center gap-1 h-9 px-3.5 rounded-full text-xs font-bold text-[var(--brand-orange)] bg-[var(--brand-orange-soft)] border border-[var(--brand-orange-border)] hover:brightness-95 transition-all"
                                     >
-                                        <Sparkles className="w-3.5 h-3.5" />
                                         <span>{ctaButtonText}</span>
                                     </Link>
                                 )
@@ -663,7 +658,6 @@ export const Navbar: React.FC = () => {
                                     to="/login"
                                     className="hidden sm:inline-flex items-center gap-1.5 h-9 px-4 rounded-full bg-[var(--brand-blue)] hover:bg-[var(--brand-blue-hover)] text-white text-[13px] font-semibold shadow-glow-blue hover:-translate-y-0.5 transition-all whitespace-nowrap"
                                 >
-                                    <Sparkles className="w-3.5 h-3.5" />
                                     <span>লগইন</span>
                                 </Link>
                             )}
@@ -788,7 +782,6 @@ export const Navbar: React.FC = () => {
                                         onClick={() => setMobileMenuOpen(false)}
                                         className="flex items-center justify-center gap-1.5 h-10 rounded-full bg-[var(--brand-blue)] text-white text-sm font-semibold shadow-glow-blue"
                                     >
-                                        <Sparkles className="w-4 h-4" />
                                         <span>লগইন</span>
                                     </Link>
                                     <Link

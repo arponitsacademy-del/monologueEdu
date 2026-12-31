@@ -192,7 +192,7 @@ const WIDGET_CATALOG: WidgetDef[] = [
         name: 'Hero Banner',
         description: 'Headline, dual CTAs & trust badges',
         category: 'Pro & Marketing',
-        icon: Sparkles,
+        icon: Flame,
         iconBg: 'bg-blue-500/20',
         iconColor: 'text-blue-400',
     },

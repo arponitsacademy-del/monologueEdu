@@ -8,7 +8,6 @@ import {
     BookOpen,
     CheckCircle2,
     Loader2,
-    Sparkles,
     MessageSquare,
 } from 'lucide-react';
 
@@ -190,7 +189,7 @@ export const TeacherProfilePage: React.FC = () => {
 
                 <div className="rounded-3xl p-6 bg-[var(--surface)] border border-[var(--border)] space-y-3">
                     <h2 className="text-xl font-bold flex items-center gap-2 text-[var(--text-primary)]">
-                        <Sparkles className="w-5 h-5 text-[var(--brand-orange)]" /> প্রধান বৈশিষ্ট্য
+                        প্রধান বৈশিষ্ট্য
                     </h2>
                     {[
                         { icon: GraduationCap, t: 'শিক্ষাপ্রতিষ্ঠান', d: teacher.institution || 'Monologue Edu' },
