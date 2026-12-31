@@ -948,6 +948,21 @@ export const StudentExamRoomPage: React.FC = () => {
                                 const isWrong = !isSkipped && ans.is_correct === false;
                                 const correctAnswers: string[] = (q.correct_answers || []).map(String);
 
+                                const negativeDeduction = (q.negative_marks && q.negative_marks > 0)
+                                    ? q.negative_marks
+                                    : (exam?.has_negative_marking && exam?.negative_marks > 0 ? exam.negative_marks : 0);
+
+                                const isMcq = q.question_type === 'single_choice' || q.question_type === 'multiple_choice' || !q.question_type;
+                                const optionLabelMap: Record<string, string> = {};
+                                if (isMcq && Array.isArray(q.options)) {
+                                    q.options.forEach((opt: any, oIdx: number) => {
+                                        const optId = String(opt.id ?? opt.key ?? (oIdx + 1));
+                                        optionLabelMap[optId] = String.fromCharCode(65 + oIdx);
+                                    });
+                                }
+                                const selectedLabels = studentAnswers.map((id) => optionLabelMap[id] || id).filter(Boolean);
+                                const correctLabels = correctAnswers.map((id) => optionLabelMap[id] || id).filter(Boolean);
+
                                 return (
                                     <div
                                         key={ans.id || q.id || idx}
@@ -976,7 +991,7 @@ export const StudentExamRoomPage: React.FC = () => {
                                                 {isWrong && (
                                                     <span className="inline-flex items-center gap-1 font-bold text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 px-2.5 py-0.5 rounded-full text-xs print:bg-rose-100">
                                                         <XCircle className="w-3.5 h-3.5" />
-                                                        ভুল উত্তর ({exam?.has_negative_marking ? `-${exam.negative_marks}` : '0'})
+                                                        ভুল উত্তর ({negativeDeduction > 0 ? `-${negativeDeduction}` : '0'})
                                                     </span>
                                                 )}
                                                 {isSkipped && (
@@ -1005,28 +1020,36 @@ export const StudentExamRoomPage: React.FC = () => {
                                         )}
 
                                         {/* MCQ Options List */}
-                                        {(q.question_type === 'single_choice' || q.question_type === 'multiple_choice' || !q.question_type) && q.options && (
+                                        {isMcq && q.options && q.options.length > 0 && (
                                             <div className="space-y-2 mb-4">
-                                                {q.options.map((opt: any) => {
-                                                    const optId = String(opt.id ?? opt.key);
+                                                {q.options.map((opt: any, oIdx: number) => {
+                                                    const optId = String(opt.id ?? opt.key ?? (oIdx + 1));
+                                                    const optionLabel = String.fromCharCode(65 + oIdx);
                                                     const isCorrectOpt = correctAnswers.includes(optId);
                                                     const isSelected = studentAnswers.includes(optId);
 
                                                     let optStyle = 'border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800/40 text-slate-800 dark:text-slate-200';
-                                                    if (isCorrectOpt) {
-                                                        optStyle = 'border-emerald-400 dark:border-emerald-600 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-950 dark:text-emerald-100 font-semibold';
-                                                    } else if (isSelected && !isCorrectOpt) {
-                                                        optStyle = 'border-rose-300 dark:border-rose-700 bg-rose-50 dark:bg-rose-950/50 text-rose-950 dark:text-rose-100 font-semibold';
+                                                    let badgeLetterStyle = 'bg-white dark:bg-slate-700 border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200';
+
+                                                    if (isCorrectOpt && isSelected) {
+                                                        optStyle = 'border-emerald-500 dark:border-emerald-500 bg-emerald-50 dark:bg-emerald-950/60 text-emerald-950 dark:text-emerald-100 font-semibold ring-1 ring-emerald-400/40';
+                                                        badgeLetterStyle = 'bg-emerald-600 border-emerald-600 text-white';
+                                                    } else if (isCorrectOpt) {
+                                                        optStyle = 'border-emerald-400 dark:border-emerald-600 bg-emerald-50/80 dark:bg-emerald-950/40 text-emerald-950 dark:text-emerald-100 font-semibold';
+                                                        badgeLetterStyle = 'bg-emerald-100 dark:bg-emerald-900 border-emerald-400 dark:border-emerald-600 text-emerald-800 dark:text-emerald-200';
+                                                    } else if (isSelected) {
+                                                        optStyle = 'border-rose-400 dark:border-rose-700 bg-rose-50 dark:bg-rose-950/50 text-rose-950 dark:text-rose-100 font-semibold ring-1 ring-rose-300/50';
+                                                        badgeLetterStyle = 'bg-rose-600 border-rose-600 text-white';
                                                     }
 
                                                     return (
                                                         <div
-                                                            key={optId}
-                                                            className={`p-3 rounded-xl border flex items-center justify-between text-xs transition-colors ${optStyle}`}
+                                                            key={`${q.id}-${optId}-${oIdx}`}
+                                                            className={`p-3 rounded-xl border flex items-center justify-between gap-2 text-xs transition-colors ${optStyle}`}
                                                         >
                                                             <div className="flex items-center gap-2.5 flex-1 pr-2">
-                                                                <span className="w-6 h-6 rounded-lg bg-white dark:bg-slate-700 border border-slate-300 dark:border-slate-600 font-mono font-bold flex items-center justify-center shrink-0 text-slate-700 dark:text-slate-200">
-                                                                    {optId}
+                                                                <span className={`w-6 h-6 rounded-lg border font-mono font-bold flex items-center justify-center shrink-0 ${badgeLetterStyle}`}>
+                                                                    {optionLabel}
                                                                 </span>
                                                                 <div className="flex-1">
                                                                     <MathView content={opt.text} inline />
@@ -1037,7 +1060,7 @@ export const StudentExamRoomPage: React.FC = () => {
                                                                 {isCorrectOpt && isSelected && (
                                                                     <span className="px-2 py-0.5 rounded-md bg-emerald-600 text-white font-bold text-[10px] flex items-center gap-1 shadow-2xs">
                                                                         <Check className="w-3 h-3" />
-                                                                        আপনার সঠিক উত্তর
+                                                                        আপনার উত্তর (সঠিক)
                                                                     </span>
                                                                 )}
                                                                 {isCorrectOpt && !isSelected && (
@@ -1049,22 +1072,72 @@ export const StudentExamRoomPage: React.FC = () => {
                                                                 {!isCorrectOpt && isSelected && (
                                                                     <span className="px-2 py-0.5 rounded-md bg-rose-600 text-white font-bold text-[10px] flex items-center gap-1 shadow-2xs">
                                                                         <X className="w-3 h-3" />
-                                                                        আপনার ভুল উত্তর
+                                                                        আপনার উত্তর (ভুল)
                                                                     </span>
                                                                 )}
                                                             </div>
                                                         </div>
                                                     );
                                                 })}
+
+                                                {/* Quick Summary Strip: Marked vs Correct */}
+                                                <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pt-1.5 px-1 text-[11px]">
+                                                    <div className="flex items-center gap-1.5">
+                                                        <span className="text-slate-500 dark:text-slate-400 font-medium">আপনি দাগিয়েছেন:</span>
+                                                        {selectedLabels.length > 0 ? (
+                                                            <span className={`px-2 py-0.5 rounded font-mono font-bold ${
+                                                                isCorrect
+                                                                    ? 'bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-200'
+                                                                    : 'bg-rose-100 dark:bg-rose-900/60 text-rose-800 dark:text-rose-200'
+                                                            }`}>
+                                                                {selectedLabels.join(', ')}
+                                                            </span>
+                                                        ) : (
+                                                            <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-semibold">
+                                                                দাগানো হয়নি
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                    {correctLabels.length > 0 && (
+                                                        <div className="flex items-center gap-1.5">
+                                                            <span className="text-slate-500 dark:text-slate-400 font-medium">সঠিক উত্তর:</span>
+                                                            <span className="px-2 py-0.5 rounded font-mono font-bold bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-200">
+                                                                {correctLabels.join(', ')}
+                                                            </span>
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            </div>
+                                        )}
+
+                                        {/* Fill in the Blank Review */}
+                                        {q.question_type === 'fill_in_the_blank' && (
+                                            <div className="p-3 bg-slate-50 dark:bg-slate-800/40 rounded-xl border border-slate-200 dark:border-slate-700 mb-4 space-y-2 text-xs">
+                                                <div className="flex items-center gap-2 flex-wrap">
+                                                    <span className="font-bold text-slate-700 dark:text-slate-300">আপনার উত্তর:</span>
+                                                    <span className={`px-2 py-0.5 rounded font-mono font-bold ${
+                                                        isCorrect
+                                                            ? 'bg-emerald-100 text-emerald-800'
+                                                            : 'bg-rose-100 text-rose-800'
+                                                    }`}>
+                                                        {studentAnswers.length > 0 ? studentAnswers.join(', ') : 'উত্তর দেওয়া হয়নি'}
+                                                    </span>
+                                                </div>
+                                                <div className="flex items-center gap-2 flex-wrap">
+                                                    <span className="font-bold text-slate-700 dark:text-slate-300">সঠিক উত্তর:</span>
+                                                    <span className="px-2 py-0.5 rounded font-mono font-bold bg-emerald-50 text-emerald-900 border border-emerald-200">
+                                                        {correctAnswers.join(' / ')}
+                                                    </span>
+                                                </div>
                                             </div>
                                         )}
 
                                         {/* Explanation Box */}
-                                        {q.explanation && (
+                                        {q.explanation && q.explanation.trim() !== '' && (
                                             <div className="p-3.5 rounded-xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/50 text-xs text-amber-900 dark:text-amber-200 mt-2">
                                                 <span className="font-bold block mb-1 text-amber-800 dark:text-amber-300 flex items-center gap-1.5">
                                                     <Award className="w-3.5 h-3.5 text-amber-600" />
-                                                    ব্যাখ্যা (Explanation):
+                                                    ব্যাখ্যা ও সমাধান (Explanation):
                                                 </span>
                                                 <MathView content={q.explanation} />
                                             </div>

@@ -105,11 +105,12 @@ interface SubmissionItem {
 interface QuestionReview {
     id: number;
     question_text: string;
-    question_type: 'single_choice' | 'multiple_choice' | 'written_paper';
+    question_type: 'single_choice' | 'multiple_choice' | 'written_paper' | 'fill_in_the_blank';
     marks: number;
+    negative_marks?: number;
     attachment_url?: string | null;
     explanation?: string | null;
-    options: { key: string; text: string }[];
+    options: { id?: string; key?: string; text: string }[];
     correct_answers: string[];
     student_answer: string[] | string | null;
     attachments: { url: string; evaluated_url?: string | null; file_name?: string; file_type?: string }[];
@@ -216,6 +217,7 @@ export const StudentExamsPage: React.FC = () => {
     };
 
     const handleOpenReviewById = async (submissionId: number) => {
+        setReviewQuestions([]);
         setReviewModalOpen(true);
         setLoadingReview(true);
         setQuestionFilter('all');
@@ -238,6 +240,7 @@ export const StudentExamsPage: React.FC = () => {
     };
 
     const handleOpenReview = async (sub: SubmissionItem) => {
+        setReviewQuestions([]);
         setSelectedSubmission(sub);
         setReviewModalOpen(true);
         setLoadingReview(true);
@@ -962,8 +965,8 @@ export const StudentExamsPage: React.FC = () => {
                                     <p><span className="text-slate-500">Submitted At:</span> <strong className="text-slate-900">{selectedSubmission.submitted_at ? new Date(selectedSubmission.submitted_at).toLocaleString() : 'N/A'}</strong></p>
                                 </div>
                                 <div className="space-y-1 text-right">
-                                    <p><span className="text-slate-500">Marks Obtained:</span> <strong className="text-indigo-900 text-sm">{selectedSubmission.obtained_marks} / {selectedSubmission.total_marks} ({selectedSubmission.percentage}%)</strong></p>
-                                    <p><span className="text-slate-500">Merit Position:</span> <strong className="text-amber-700 font-bold">#{selectedSubmission.merit_position} (of {selectedSubmission.total_participants})</strong></p>
+                                    <p><span className="text-slate-500">Marks Obtained:</span> <strong className="text-indigo-900 text-sm">{selectedSubmission.obtained_marks} / {selectedSubmission.total_marks} ({selectedSubmission.total_marks > 0 ? Math.max(0, Math.round((selectedSubmission.obtained_marks / selectedSubmission.total_marks) * 100)) : 0}%)</strong></p>
+                                    <p><span className="text-slate-500">Merit Position:</span> <strong className="text-amber-700 font-bold">{selectedSubmission.merit_position ? `#${selectedSubmission.merit_position} (of ${selectedSubmission.total_participants})` : 'Practice Mode'}</strong></p>
                                     <p><span className="text-slate-500">Answer Breakdown:</span> <strong className="text-slate-900">{selectedSubmission.total_correct} Correct • {selectedSubmission.total_wrong} Wrong • {selectedSubmission.total_skipped} Skipped</strong></p>
                                     {Number(selectedSubmission.negative_marks_deducted) > 0 && (
                                         <p><span className="text-slate-500">Negative Marks Deducted:</span> <strong className="text-rose-600">-{selectedSubmission.negative_marks_deducted}</strong></p>
@@ -984,7 +987,7 @@ export const StudentExamsPage: React.FC = () => {
                                     </span>
                                 </div>
                                 <h2 className="text-lg sm:text-xl font-bold text-gray-900 mt-1">
-                                    {selectedSubmission.exam?.title}
+                                    {selectedSubmission.exam?.title || reviewExam?.title}
                                 </h2>
                             </div>
 
@@ -1019,8 +1022,14 @@ export const StudentExamsPage: React.FC = () => {
                                 <span className="text-gray-500 text-[11px] block">Rank</span>
                                 <span className="text-xl font-black text-amber-600 flex items-center gap-1">
                                     <Award className="h-5 w-5 text-amber-500 inline" />
-                                    #{selectedSubmission.merit_position}
-                                    <span className="text-xs text-gray-500 font-normal">/ {selectedSubmission.total_participants}</span>
+                                    {selectedSubmission.merit_position ? (
+                                        <>
+                                            #{selectedSubmission.merit_position}
+                                            <span className="text-xs text-gray-500 font-normal">/ {selectedSubmission.total_participants}</span>
+                                        </>
+                                    ) : (
+                                        <span className="text-sm font-bold text-purple-700">প্র্যাকটিস</span>
+                                    )}
                                 </span>
                             </div>
 
@@ -1101,6 +1110,42 @@ export const StudentExamsPage: React.FC = () => {
                                     const isCorrect = q.is_answered && q.is_correct;
                                     const isWrong = q.is_answered && !q.is_correct;
 
+                                    const correctAnswersList: string[] = (
+                                        Array.isArray(q.correct_answers)
+                                            ? q.correct_answers
+                                            : q.correct_answers !== null && q.correct_answers !== undefined && q.correct_answers !== ''
+                                            ? [q.correct_answers]
+                                            : []
+                                    ).map(String);
+
+                                    const studentAnswersList: string[] = (
+                                        Array.isArray(q.student_answer)
+                                            ? q.student_answer
+                                            : q.student_answer !== null && q.student_answer !== undefined && q.student_answer !== ''
+                                            ? [q.student_answer]
+                                            : []
+                                    ).map(String);
+
+                                    const negativeDeduction = (q.negative_marks && q.negative_marks > 0)
+                                        ? q.negative_marks
+                                        : (reviewExam?.has_negative_marking && reviewExam?.negative_marks > 0 ? reviewExam.negative_marks : 0);
+
+                                    const isMcq = q.question_type === 'single_choice' || q.question_type === 'multiple_choice' || !q.question_type;
+                                    const optionLabelMap: Record<string, string> = {};
+                                    if (isMcq && Array.isArray(q.options)) {
+                                        q.options.forEach((opt, oIdx) => {
+                                            const optId = String(opt.id ?? opt.key ?? (oIdx + 1));
+                                            optionLabelMap[optId] = String.fromCharCode(65 + oIdx);
+                                        });
+                                    }
+
+                                    const selectedLabels = studentAnswersList
+                                        .map((id) => optionLabelMap[id] || id)
+                                        .filter(Boolean);
+                                    const correctLabels = correctAnswersList
+                                        .map((id) => optionLabelMap[id] || id)
+                                        .filter(Boolean);
+
                                     return (
                                         <div
                                             key={q.id}
@@ -1117,31 +1162,31 @@ export const StudentExamsPage: React.FC = () => {
                                             <div className="flex items-center justify-between text-xs mb-2">
                                                 <div className="flex items-center gap-2">
                                                     <span className="font-mono font-bold text-xs px-2 py-0.5 rounded-md bg-gray-200 text-gray-800">
-                                                        Question #{idx + 1}
+                                                        প্রশ্ন #{idx + 1}
                                                     </span>
                                                     <span className="text-gray-400">•</span>
                                                     <span className="font-semibold text-gray-600">
-                                                        Marks: {q.marks}
+                                                        নম্বর: {q.marks}
                                                     </span>
                                                 </div>
 
                                                 <div>
                                                     {isCorrect && (
-                                                        <span className="inline-flex items-center gap-1 font-bold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full text-[11px]">
+                                                        <span className="inline-flex items-center gap-1 font-bold text-emerald-700 bg-emerald-100 px-2.5 py-0.5 rounded-full text-[11px]">
                                                             <CheckCircle2 className="h-3.5 w-3.5" />
-                                                            Correct (+{q.marks_obtained})
+                                                            সঠিক উত্তর (+{q.marks_obtained})
                                                         </span>
                                                     )}
                                                     {isWrong && (
-                                                        <span className="inline-flex items-center gap-1 font-bold text-rose-700 bg-rose-100 px-2 py-0.5 rounded-full text-[11px]">
+                                                        <span className="inline-flex items-center gap-1 font-bold text-rose-700 bg-rose-100 px-2.5 py-0.5 rounded-full text-[11px]">
                                                             <XCircle className="h-3.5 w-3.5" />
-                                                            Wrong (0)
+                                                            ভুল উত্তর ({negativeDeduction > 0 ? `-${negativeDeduction}` : '0'})
                                                         </span>
                                                     )}
                                                     {isSkipped && (
-                                                        <span className="inline-flex items-center gap-1 font-bold text-gray-600 bg-gray-200 px-2 py-0.5 rounded-full text-[11px]">
+                                                        <span className="inline-flex items-center gap-1 font-bold text-gray-600 bg-gray-200 px-2.5 py-0.5 rounded-full text-[11px]">
                                                             <MinusCircle className="h-3.5 w-3.5" />
-                                                            Skipped (0)
+                                                            উত্তর দেওয়া হয়নি (0)
                                                         </span>
                                                     )}
                                                 </div>
@@ -1164,29 +1209,36 @@ export const StudentExamsPage: React.FC = () => {
                                             )}
 
                                             {/* Options for MCQ */}
-                                            {(q.question_type === 'single_choice' || q.question_type === 'multiple_choice') && q.options && (
+                                            {isMcq && q.options && q.options.length > 0 && (
                                                 <div className="space-y-2 mb-3">
-                                                    {q.options.map((opt) => {
-                                                        const isCorrectOpt = Array.isArray(q.correct_answers) && q.correct_answers.includes(opt.key);
-                                                        const isStudentSelected = Array.isArray(q.student_answer)
-                                                            ? q.student_answer.includes(opt.key)
-                                                            : q.student_answer === opt.key;
+                                                    {q.options.map((opt, oIdx) => {
+                                                        const optId = String(opt.id ?? opt.key ?? (oIdx + 1));
+                                                        const optionLabel = String.fromCharCode(65 + oIdx);
+                                                        const isCorrectOpt = correctAnswersList.includes(optId);
+                                                        const isStudentSelected = studentAnswersList.includes(optId);
 
                                                         let optionClass = 'border-gray-200 bg-white text-gray-700';
-                                                        if (isCorrectOpt) {
-                                                            optionClass = 'border-emerald-400 bg-emerald-50 text-emerald-950 font-medium';
-                                                        } else if (isStudentSelected && !isCorrectOpt) {
-                                                            optionClass = 'border-rose-300 bg-rose-50 text-rose-950 font-medium';
+                                                        let badgeLetterClass = 'bg-gray-100 border-gray-300 text-gray-700';
+
+                                                        if (isCorrectOpt && isStudentSelected) {
+                                                            optionClass = 'border-emerald-500 bg-emerald-50 text-emerald-950 font-semibold ring-1 ring-emerald-400/40';
+                                                            badgeLetterClass = 'bg-emerald-600 border-emerald-600 text-white';
+                                                        } else if (isCorrectOpt) {
+                                                            optionClass = 'border-emerald-400 bg-emerald-50/80 text-emerald-950 font-semibold';
+                                                            badgeLetterClass = 'bg-emerald-100 border-emerald-400 text-emerald-800';
+                                                        } else if (isStudentSelected) {
+                                                            optionClass = 'border-rose-400 bg-rose-50 text-rose-950 font-semibold ring-1 ring-rose-300/50';
+                                                            badgeLetterClass = 'bg-rose-600 border-rose-600 text-white';
                                                         }
 
                                                         return (
                                                             <div
-                                                                key={opt.key}
-                                                                className={`p-3 rounded-xl border flex items-center justify-between text-xs transition-colors ${optionClass}`}
+                                                                key={`${q.id}-${optId}-${oIdx}`}
+                                                                className={`p-3 rounded-xl border flex items-center justify-between gap-2 text-xs transition-colors ${optionClass}`}
                                                             >
                                                                 <div className="flex items-center gap-2.5 flex-1 pr-2">
-                                                                  <span className="w-6 h-6 rounded-lg bg-gray-100 border border-gray-300 font-mono font-bold flex items-center justify-center shrink-0">
-                                                                        {opt.key}
+                                                                    <span className={`w-6 h-6 rounded-lg border font-mono font-bold flex items-center justify-center shrink-0 ${badgeLetterClass}`}>
+                                                                        {optionLabel}
                                                                     </span>
                                                                     <div className="flex-1">
                                                                         <MathView content={opt.text} inline />
@@ -1195,27 +1247,55 @@ export const StudentExamsPage: React.FC = () => {
 
                                                                 <div className="shrink-0 flex items-center gap-1.5">
                                                                     {isCorrectOpt && isStudentSelected && (
-                                                                        <span className="px-2 py-0.5 rounded-md bg-emerald-600 text-white font-bold text-[10px] flex items-center gap-1">
+                                                                        <span className="px-2 py-0.5 rounded-md bg-emerald-600 text-white font-bold text-[10px] flex items-center gap-1 shadow-2xs">
                                                                             <Check className="h-3 w-3" />
-                                                                            Your Correct Answer
+                                                                            আপনার উত্তর (সঠিক)
                                                                         </span>
                                                                     )}
                                                                     {isCorrectOpt && !isStudentSelected && (
                                                                         <span className="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 font-bold text-[10px] flex items-center gap-1 border border-emerald-300">
                                                                             <Check className="h-3 w-3" />
-                                                                            Correct Answer
+                                                                            সঠিক উত্তর
                                                                         </span>
                                                                     )}
                                                                     {!isCorrectOpt && isStudentSelected && (
-                                                                        <span className="px-2 py-0.5 rounded-md bg-rose-600 text-white font-bold text-[10px] flex items-center gap-1">
+                                                                        <span className="px-2 py-0.5 rounded-md bg-rose-600 text-white font-bold text-[10px] flex items-center gap-1 shadow-2xs">
                                                                             <X className="h-3 w-3" />
-                                                                            Your Incorrect Answer
+                                                                            আপনার উত্তর (ভুল)
                                                                         </span>
                                                                     )}
                                                                 </div>
                                                             </div>
                                                         );
                                                     })}
+
+                                                    {/* Quick Summary Strip: Marked vs Correct */}
+                                                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pt-1.5 px-1 text-[11px]">
+                                                        <div className="flex items-center gap-1.5">
+                                                            <span className="text-gray-500 font-medium">আপনি দাগিয়েছেন:</span>
+                                                            {selectedLabels.length > 0 ? (
+                                                                <span className={`px-2 py-0.5 rounded font-mono font-bold ${
+                                                                    isCorrect
+                                                                        ? 'bg-emerald-100 text-emerald-800'
+                                                                        : 'bg-rose-100 text-rose-800'
+                                                                }`}>
+                                                                    {selectedLabels.join(', ')}
+                                                                </span>
+                                                            ) : (
+                                                                <span className="px-2 py-0.5 rounded bg-gray-100 text-gray-600 font-semibold">
+                                                                    দাগানো হয়নি
+                                                                </span>
+                                                            )}
+                                                        </div>
+                                                        {correctLabels.length > 0 && (
+                                                            <div className="flex items-center gap-1.5">
+                                                                <span className="text-gray-500 font-medium">সঠিক উত্তর:</span>
+                                                                <span className="px-2 py-0.5 rounded font-mono font-bold bg-emerald-100 text-emerald-800">
+                                                                    {correctLabels.join(', ')}
+                                                                </span>
+                                                            </div>
+                                                        )}
+                                                    </div>
                                                 </div>
                                             )}
 
@@ -1317,11 +1397,11 @@ export const StudentExamsPage: React.FC = () => {
                                             )}
 
                                             {/* Explanation if present */}
-                                            {q.explanation && (
-                                                <div className="p-3 bg-sky-50 border border-sky-100 rounded-xl text-xs text-sky-950 space-y-1">
-                                                    <div className="font-bold flex items-center gap-1.5 text-sky-800">
-                                                        <HelpCircle className="h-3.5 w-3.5" />
-                                                        Explanation & Solution:
+                                            {q.explanation && q.explanation.trim() !== '' && (
+                                                <div className="p-3.5 bg-amber-50/70 border border-amber-200 rounded-xl text-xs text-amber-950 space-y-1">
+                                                    <div className="font-bold flex items-center gap-1.5 text-amber-900">
+                                                        <HelpCircle className="h-3.5 w-3.5 text-amber-600" />
+                                                        ব্যাখ্যা ও সমাধান (Explanation):
                                                     </div>
                                                     <div className="leading-relaxed">
                                                         <MathView content={q.explanation} />

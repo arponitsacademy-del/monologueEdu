@@ -1,0 +1,145 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Course;
+use App\Models\Enrollment;
+use App\Models\Exam;
+use App\Models\ExamQuestion;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Laravel\Sanctum\Sanctum;
+use Tests\TestCase;
+
+class ExamReviewTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_submission_review_returns_correct_wrong_marked_mcq_answers_and_explanations(): void
+    {
+        $admin = User::factory()->create(['role' => User::ROLE_ADMIN, 'phone' => '01700000001']);
+        $student = User::factory()->create(['role' => User::ROLE_STUDENT, 'phone' => '01711111111']);
+
+        $course = Course::create([
+            'instructor_id' => $admin->id,
+            'title' => 'HSC Physics',
+            'slug' => 'hsc-physics',
+            'price' => 0,
+            'status' => Course::STATUS_PUBLISHED,
+        ]);
+
+        Enrollment::create([
+            'user_id' => $student->id,
+            'course_id' => $course->id,
+            'status' => Enrollment::STATUS_ACTIVE,
+        ]);
+
+        $exam = Exam::create([
+            'created_by' => $admin->id,
+            'course_id' => $course->id,
+            'title' => 'Physics Chapter 1 MCQ',
+            'slug' => 'physics-ch1-mcq',
+            'exam_type' => Exam::TYPE_PRACTICE,
+            'duration_minutes' => 15,
+            'has_negative_marking' => true,
+            'negative_marks' => 0.25,
+            'status' => Exam::STATUS_PUBLISHED,
+        ]);
+        $exam->courses()->sync([$course->id]);
+
+        // Q1: student answers correctly
+        $q1 = ExamQuestion::create([
+            'exam_id' => $exam->id,
+            'question_text' => 'SI unit of force?',
+            'question_type' => ExamQuestion::TYPE_SINGLE_CHOICE,
+            'marks' => 1,
+            'negative_marks' => 0.25,
+            'order' => 1,
+            'options' => [
+                ['id' => '1', 'text' => 'Newton'],
+                ['id' => '2', 'text' => 'Joule'],
+            ],
+            'correct_answers' => ['1'],
+            'explanation' => 'Force = mass x acceleration, measured in Newton (N).',
+        ]);
+
+        // Q2: student answers wrongly
+        $q2 = ExamQuestion::create([
+            'exam_id' => $exam->id,
+            'question_text' => 'SI unit of energy?',
+            'question_type' => ExamQuestion::TYPE_SINGLE_CHOICE,
+            'marks' => 1,
+            'negative_marks' => 0.25,
+            'order' => 2,
+            'options' => [
+                ['id' => '1', 'text' => 'Watt'],
+                ['id' => '2', 'text' => 'Joule'],
+            ],
+            'correct_answers' => ['2'],
+            'explanation' => 'Energy and work are measured in Joule (J).',
+        ]);
+
+        // Q3: student skips
+        $q3 = ExamQuestion::create([
+            'exam_id' => $exam->id,
+            'question_text' => 'SI unit of power?',
+            'question_type' => ExamQuestion::TYPE_SINGLE_CHOICE,
+            'marks' => 1,
+            'negative_marks' => 0.25,
+            'order' => 3,
+            'options' => [
+                ['id' => '1', 'text' => 'Watt'],
+                ['id' => '2', 'text' => 'Pascal'],
+            ],
+            'correct_answers' => ['1'],
+            'explanation' => 'Power = Work / Time, measured in Watt (W).',
+        ]);
+
+        $exam->recalculateTotalMarks();
+
+        Sanctum::actingAs($student);
+
+        $startRes = $this->getJson("/api/student/exams/{$exam->id}/start")->assertOk();
+        $submissionId = $startRes->json('submission.id');
+
+        $this->postJson("/api/student/exams/{$exam->id}/submit", [
+            'submission_id' => $submissionId,
+            'answers' => [
+                ['question_id' => $q1->id, 'student_answer' => ['1']],
+                ['question_id' => $q2->id, 'student_answer' => ['1']],
+                ['question_id' => $q3->id, 'student_answer' => []],
+            ],
+        ])->assertOk();
+
+        $reviewRes = $this->getJson("/api/student/exams/submissions/{$submissionId}")->assertOk();
+        $questions = collect($reviewRes->json('questions'))->keyBy('id');
+
+        // Q1: Correct answer marked
+        $r1 = $questions->get($q1->id);
+        $this->assertTrue($r1['is_answered']);
+        $this->assertTrue($r1['is_correct']);
+        $this->assertSame(['1'], $r1['student_answer']);
+        $this->assertSame(['1'], $r1['correct_answers']);
+        $this->assertSame('1', $r1['options'][0]['id']);
+        $this->assertSame('1', $r1['options'][0]['key']);
+        $this->assertSame('Newton', $r1['options'][0]['text']);
+        $this->assertSame('Force = mass x acceleration, measured in Newton (N).', $r1['explanation']);
+        $this->assertEquals(0.25, $r1['negative_marks']);
+
+        // Q2: Wrong answer marked -> both student's marked choice ('1') and correct choice ('2') + explanation returned
+        $r2 = $questions->get($q2->id);
+        $this->assertTrue($r2['is_answered']);
+        $this->assertFalse($r2['is_correct']);
+        $this->assertSame(['1'], $r2['student_answer']);
+        $this->assertSame(['2'], $r2['correct_answers']);
+        $this->assertSame('Energy and work are measured in Joule (J).', $r2['explanation']);
+
+        // Q3: Skipped -> empty student_answer, correct answer ('1') and explanation still visible
+        $r3 = $questions->get($q3->id);
+        $this->assertFalse($r3['is_answered']);
+        $this->assertFalse($r3['is_correct']);
+        $this->assertSame([], $r3['student_answer']);
+        $this->assertSame(['1'], $r3['correct_answers']);
+        $this->assertSame('Power = Work / Time, measured in Watt (W).', $r3['explanation']);
+    }
+}

@@ -848,10 +848,43 @@ class ExamSubmissionController extends Controller
             ->get()
             ->keyBy('question_id');
 
-        // Build question review item
-        $reviewedQuestions = $questions->map(function ($q) use ($submissionAnswers, $exam) {
+        // Build question review item with normalized option IDs/keys, student answers, correct answers, and explanations
+        $reviewedQuestions = $questions->map(function ($q) use ($submissionAnswers) {
             $answer = $submissionAnswers->get($q->id);
-            $hasAnswered = $answer !== null && !empty($answer->student_answer);
+
+            $rawStudentAnswer = $answer ? $answer->student_answer : null;
+            if (is_array($rawStudentAnswer)) {
+                $normalizedStudentAnswer = array_values(array_map(
+                    fn ($v) => (string) $v,
+                    array_filter($rawStudentAnswer, fn ($v) => $v !== null && $v !== '')
+                ));
+            } elseif ($rawStudentAnswer !== null && $rawStudentAnswer !== '') {
+                $normalizedStudentAnswer = [(string) $rawStudentAnswer];
+            } else {
+                $normalizedStudentAnswer = [];
+            }
+
+            $rawCorrectAnswers = is_array($q->correct_answers)
+                ? $q->correct_answers
+                : ($q->correct_answers !== null && $q->correct_answers !== '' ? [$q->correct_answers] : []);
+            $normalizedCorrectAnswers = array_values(array_map(
+                fn ($v) => (string) $v,
+                array_filter($rawCorrectAnswers, fn ($v) => $v !== null && $v !== '')
+            ));
+
+            $normalizedOptions = collect($q->options ?? [])->values()->map(function ($opt, $idx) {
+                $optArr = is_array($opt) ? $opt : (array) $opt;
+                $optId = (string) ($optArr['id'] ?? $optArr['key'] ?? ($idx + 1));
+
+                return [
+                    'id' => $optId,
+                    'key' => $optId,
+                    'text' => (string) ($optArr['text'] ?? ''),
+                ];
+            })->all();
+
+            $attachments = $answer ? ($answer->attachments ?? []) : [];
+            $hasAnswered = count($normalizedStudentAnswer) > 0 || ! empty($attachments);
             $isCorrect = $answer ? (bool) $answer->is_correct : false;
 
             return [
@@ -859,14 +892,15 @@ class ExamSubmissionController extends Controller
                 'question_text' => $q->question_text,
                 'question_type' => $q->question_type,
                 'marks' => (float) $q->marks,
+                'negative_marks' => (float) ($q->negative_marks ?? 0),
                 'is_advanced' => (bool) ($q->is_advanced ?? false),
                 'attachment_url' => $q->attachment_url,
                 'explanation' => $q->explanation,
-                'options' => $q->options ?? [],
-                'correct_answers' => $q->correct_answers ?? [],
-                'student_answer' => $answer ? $answer->student_answer : null,
-                'attachments' => $answer ? ($answer->attachments ?? []) : [],
-                'is_answered' => $hasAnswered || ($answer && !empty($answer->attachments)),
+                'options' => $normalizedOptions,
+                'correct_answers' => $normalizedCorrectAnswers,
+                'student_answer' => $normalizedStudentAnswer,
+                'attachments' => $attachments,
+                'is_answered' => $hasAnswered,
                 'is_correct' => $isCorrect,
                 'marks_obtained' => $answer ? (float) $answer->marks_obtained : 0.0,
                 'teacher_feedback' => $answer ? $answer->teacher_feedback : null,
