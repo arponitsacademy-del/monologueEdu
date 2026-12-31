@@ -5,6 +5,7 @@ import { apiClient, formatBDT, getImageUrl } from '../../api/client';
 import { useLanguage } from '../../context/LanguageContext';
 import { getLocalizedText } from '../../utils/localization';
 import { PlyrVideoPlayer } from '../shared/PlyrVideoPlayer';
+import { PublicCourseCard } from '../shared/PublicCourseCard';
 import { 
     Sparkles, 
     BookOpen, 
@@ -143,127 +144,94 @@ const HeroBlock: React.FC<{ block: PageBlock; isBuilder?: boolean }> = ({ block 
     const joinTodayBtn = getLocalizedText(s.joinTodayBtn, s.joinTodayBtn_en, language) || t.hero.joinToday;
 
     return (
-        <section className="relative overflow-hidden bg-gradient-to-b from-sky-50 via-white to-slate-50 dark:from-slate-900 dark:via-slate-950 dark:to-slate-950 pt-16 pb-24 border-b border-slate-100 dark:border-slate-800 transition-colors duration-150">
-            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
+        <section className="relative overflow-hidden py-12 sm:py-16 lg:py-20 bg-[var(--bg-alt)] border-b border-[var(--border)] transition-colors duration-200">
+            <div aria-hidden="true" className="pointer-events-none absolute -top-24 -left-24 w-96 h-96 rounded-full bg-blue-500/15 blur-3xl animate-aurora-a" />
+            <div aria-hidden="true" className="pointer-events-none absolute -bottom-24 -right-24 w-96 h-96 rounded-full bg-orange-500/15 blur-3xl animate-aurora-b" />
+            <div className="relative z-10 max-w-[1240px] mx-auto px-5">
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
                     {/* Left Text */}
                     <div className="lg:col-span-7 space-y-6 text-center lg:text-left">
                         {badge && (
-                            <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-sky-100 dark:bg-sky-950/80 text-sky-800 dark:text-sky-300 text-xs sm:text-sm font-bold tracking-wide">
-                                <Sparkles className="w-4 h-4 text-sky-600 animate-pulse" />
+                            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[var(--brand-orange-soft)] border border-[var(--brand-orange-border)] text-[var(--brand-orange)] text-xs font-bold">
+                                <Sparkles className="w-3.5 h-3.5" />
                                 <span>{badge}</span>
                             </div>
                         )}
 
-                        <h1 className="text-4xl sm:text-5xl lg:text-6xl font-black text-slate-900 dark:text-white leading-[1.2] tracking-tight">
-                            {titlePart1} <br />
-                            <span className="bg-gradient-to-r from-sky-600 via-sky-500 to-amber-500 bg-clip-text text-transparent">
+                        <h1 className="text-3xl sm:text-5xl font-bold text-[var(--text-primary)] leading-[1.18] tracking-tight">
+                            {titlePart1}{' '}
+                            <span className="gradient-text">
                                 {titleHighlight}
-                            </span> <br />
+                            </span>{' '}
                             {titlePart2}
                         </h1>
 
-                        <p className="text-base sm:text-lg text-slate-600 dark:text-slate-300 max-w-2xl mx-auto lg:mx-0 leading-relaxed">
+                        <p className="text-base sm:text-lg text-[var(--text-secondary)] max-w-2xl mx-auto lg:mx-0 leading-relaxed">
                             {subtitle}
                         </p>
 
-                        <div className="flex flex-col sm:flex-row items-center justify-center lg:justify-start gap-4 pt-2">
+                        <div className="flex flex-wrap items-center justify-center lg:justify-start gap-3 pt-1">
                             {browseCoursesBtn && (
                                 <Link
                                     to={s.browseCoursesLink || '/courses'}
-                                    className="w-full sm:w-auto px-8 py-4 rounded-xl bg-sky-600 text-white font-bold text-base shadow-lg shadow-sky-600/30 hover:bg-sky-700 hover:shadow-xl hover:shadow-sky-600/40 transition-all flex items-center justify-center gap-2 group cursor-pointer"
+                                    className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-full bg-[var(--brand-blue)] hover:bg-[var(--brand-blue-hover)] text-white font-bold text-sm shadow-glow-blue hover:-translate-y-0.5 transition-all group cursor-pointer"
                                 >
                                     <span>{browseCoursesBtn}</span>
-                                    <ArrowRight className="w-5 h-5 group-hover:translate-x-1 transition-transform" />
+                                    <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
                                 </Link>
                             )}
                             {startFreeClassBtn && (
                                 <Link
                                     to={s.startFreeClassLink || '/courses'}
-                                    className="w-full sm:w-auto px-8 py-4 rounded-xl bg-white dark:bg-slate-900 border-2 border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 font-bold text-base hover:bg-slate-50 dark:hover:bg-slate-800 hover:border-slate-300 dark:hover:border-slate-600 transition-all flex items-center justify-center gap-2 shadow-xs cursor-pointer"
+                                    className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-full bg-gradient-to-r from-[#FD731C] to-[#EA580C] text-white font-bold text-sm shadow-glow-orange hover:-translate-y-0.5 transition-all cursor-pointer"
                                 >
-                                    <PlayCircle className="w-5 h-5 text-emerald-600" />
+                                    <Sparkles className="w-4 h-4" />
                                     <span>{startFreeClassBtn}</span>
                                 </Link>
                             )}
                         </div>
 
-                        {/* Trust badges */}
-                        <div className="pt-6 flex flex-wrap items-center justify-center lg:justify-start gap-6 text-xs text-slate-500 dark:text-slate-400 font-medium border-t border-slate-200/60 dark:border-slate-800">
-                            {trust1 && (
-                                <span className="flex items-center gap-1.5">
-                                    <CheckCircle2 className="w-4 h-4 text-emerald-500" />
-                                    {trust1}
-                                </span>
-                            )}
-                            {trust2 && (
-                                <span className="flex items-center gap-1.5">
-                                    <CheckCircle2 className="w-4 h-4 text-emerald-500" />
-                                    {trust2}
-                                </span>
-                            )}
-                            {trust3 && (
-                                <span className="flex items-center gap-1.5">
-                                    <CheckCircle2 className="w-4 h-4 text-emerald-500" />
-                                    {trust3}
-                                </span>
-                            )}
+                        {/* Trust Stats */}
+                        <div className="pt-4 grid grid-cols-3 gap-3 max-w-lg mx-auto lg:mx-0 text-left">
+                            {[
+                                { val: '50,000+', lbl: trust1 || 'শিক্ষার্থী' },
+                                { val: '100+', lbl: trust2 || 'লাইভ ক্লাস' },
+                                { val: '24/7', lbl: trust3 || 'AI ডাউট সলভ' },
+                            ].map((st) => (
+                                <div key={st.lbl} className="rounded-2xl p-3 bg-[var(--surface)] border border-[var(--border)] shadow-xs">
+                                    <div className="font-en-num text-xl sm:text-2xl font-extrabold text-[var(--brand-blue)] dark:text-blue-300">
+                                        {st.val}
+                                    </div>
+                                    <div className="text-xs font-semibold text-[var(--text-muted)] line-clamp-1">{st.lbl}</div>
+                                </div>
+                            ))}
                         </div>
                     </div>
 
-                    {/* Right Visual Card */}
+                    {/* Right Hero Visual Card */}
                     <div className="lg:col-span-5 relative">
-                        <div className="relative mx-auto max-w-md lg:max-w-none bg-gradient-to-tr from-sky-500 via-sky-600 to-amber-500 p-1 rounded-3xl shadow-2xl shadow-sky-500/20">
-                            <div className="bg-slate-900 rounded-[22px] p-6 text-white space-y-6">
-                                <div className="flex items-center justify-between border-b border-slate-800 pb-4">
-                                    <div className="flex items-center gap-2">
-                                        <div className="w-3 h-3 rounded-full bg-rose-500" />
-                                        <div className="w-3 h-3 rounded-full bg-amber-500" />
-                                        <div className="w-3 h-3 rounded-full bg-emerald-500" />
-                                    </div>
-                                    <span className="text-xs font-semibold text-slate-400">{cardBadge}</span>
-                                </div>
-
-                                <div className="space-y-4">
-                                    <div className="bg-slate-800/80 p-4 rounded-xl border border-slate-700/60 flex items-center gap-4">
-                                        <div className="w-12 h-12 rounded-xl bg-sky-500/20 text-sky-400 flex items-center justify-center shrink-0">
-                                            <BookOpen className="w-6 h-6" />
-                                        </div>
-                                        <div>
-                                            <h4 className="text-sm font-bold text-white">{physicsTitle}</h4>
-                                            <p className="text-xs text-slate-400">{physicsSub}</p>
-                                        </div>
-                                    </div>
-
-                                    <div className="bg-slate-800/80 p-4 rounded-xl border border-slate-700/60 flex items-center gap-4">
-                                        <div className="w-12 h-12 rounded-xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0">
-                                            <Users className="w-6 h-6" />
-                                        </div>
-                                        <div>
-                                            <h4 className="text-sm font-bold text-white">{teachersTitle}</h4>
-                                            <p className="text-xs text-slate-400">{teachersSub}</p>
-                                        </div>
-                                    </div>
-
-                                    <div className="bg-slate-800/80 p-4 rounded-xl border border-slate-700/60 flex items-center gap-4">
-                                        <div className="w-12 h-12 rounded-xl bg-amber-500/20 text-amber-400 flex items-center justify-center shrink-0">
-                                            <Award className="w-6 h-6" />
-                                        </div>
-                                        <div>
-                                            <h4 className="text-sm font-bold text-white">{studyMatTitle}</h4>
-                                            <p className="text-xs text-slate-400">{studyMatSub}</p>
-                                        </div>
+                        <div className="relative rounded-[28px] overflow-hidden border border-[var(--border)] shadow-2xl bg-[var(--surface)]">
+                            <img
+                                src="/assets/hero-student.jpg"
+                                alt="Monologue Edu Student Learning"
+                                className="w-full aspect-[4/4.3] object-cover object-top"
+                            />
+                            <div className="absolute inset-x-4 bottom-4 rounded-2xl p-3.5 bg-slate-950/75 backdrop-blur-md border border-white/15 text-white flex items-center justify-between gap-3">
+                                <div className="flex items-center gap-3 min-w-0">
+                                    <span className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#1E3A8A] to-[#FD731C] grid place-items-center shrink-0">
+                                        <Sparkles className="w-5 h-5" />
+                                    </span>
+                                    <div className="min-w-0">
+                                        <div className="text-sm font-bold truncate">{cardBadge || '24/7 AI Study Tutor'}</div>
+                                        <div className="text-[11px] text-white/75 truncate">{physicsTitle || 'তাৎক্ষণিক বাংলা ও ইংরেজি সমাধান'}</div>
                                     </div>
                                 </div>
-
-                                <div className="pt-2 text-center">
-                                    <Link
-                                        to="/register"
-                                        className="block w-full py-3 bg-gradient-to-r from-sky-500 via-sky-600 to-sky-700 hover:from-sky-600 hover:to-sky-800 text-white font-bold rounded-xl text-sm shadow-md shadow-sky-500/25 transition-all cursor-pointer"
-                                    >
-                                        {joinTodayBtn}
-                                    </Link>
-                                </div>
+                                <Link
+                                    to="/courses?type=free"
+                                    className="px-3 py-1.5 rounded-full bg-white text-slate-900 text-xs font-bold shrink-0 hover:bg-slate-100 transition-colors"
+                                >
+                                    {joinTodayBtn || 'ফ্রি ক্লাস'}
+                                </Link>
                             </div>
                         </div>
                     </div>
@@ -352,23 +320,22 @@ const CourseTabsBlock: React.FC<{ block: PageBlock; isBuilder?: boolean }> = ({ 
     };
 
     return (
-        <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
+        <section className="max-w-[1240px] mx-auto px-5 py-14">
             <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-8">
                 <div>
                     {headingTag && (
-                        <div className="flex items-center gap-2 text-xs font-bold text-sky-600 uppercase tracking-widest mb-2">
-                            <Sparkles className="w-4 h-4" />
-                            <span>{headingTag}</span>
-                        </div>
+                        <span className="inline-block text-xs font-bold text-[var(--brand-orange)] uppercase tracking-wider mb-1">
+                            {headingTag}
+                        </span>
                     )}
-                    <h2 className="text-3xl sm:text-4xl font-extrabold text-slate-900 dark:text-white tracking-tight">
+                    <h2 className="text-2xl sm:text-3xl font-bold text-[var(--text-primary)] tracking-tight">
                         {headingTitle}
                     </h2>
                 </div>
                 {viewAllText && (
                     <Link
                         to={s.viewAllLink || '/courses'}
-                        className="inline-flex items-center gap-1.5 text-sm font-bold text-sky-600 dark:text-sky-400 hover:text-sky-700 dark:hover:text-sky-300"
+                        className="inline-flex items-center gap-1.5 text-sm font-bold text-[var(--brand-blue)] hover:underline"
                     >
                         <span>{viewAllText}</span>
                         <ArrowRight className="w-4 h-4" />
@@ -377,7 +344,7 @@ const CourseTabsBlock: React.FC<{ block: PageBlock; isBuilder?: boolean }> = ({ 
             </div>
 
             {/* Configured Tabs Bar */}
-            <div className="flex items-center gap-2 overflow-x-auto pb-4 mb-8 scrollbar-thin">
+            <div className="flex items-center gap-2 overflow-x-auto pb-4 mb-6 scrollbar-thin">
                 {configuredTabs.map((tab) => {
                     const isSelected = activeTabId === tab.id;
                     return (
@@ -385,16 +352,16 @@ const CourseTabsBlock: React.FC<{ block: PageBlock; isBuilder?: boolean }> = ({ 
                             key={tab.id}
                             type="button"
                             onClick={() => handleTabClick(tab)}
-                            className={`px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all shrink-0 cursor-pointer flex items-center gap-2 ${
+                            className={`px-4 py-2 rounded-full text-xs sm:text-sm font-bold border transition-all shrink-0 cursor-pointer flex items-center gap-2 ${
                                 isSelected
-                                    ? 'bg-sky-600 text-white shadow-md shadow-sky-600/30'
-                                    : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200/80 dark:border-slate-800 shadow-2xs'
+                                    ? 'bg-[var(--brand-blue)] text-white border-[var(--brand-blue)] shadow-sm'
+                                    : 'bg-[var(--surface)] text-[var(--text-secondary)] border-[var(--border)] hover:border-[var(--brand-blue-border)]'
                             }`}
                         >
                             <span>{tab.label}</span>
                             {tab.type === 'html' && (
                                 <span className={`text-[10px] px-1.5 py-0.5 rounded-md font-mono ${
-                                    isSelected ? 'bg-white/20 text-white' : 'bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300'
+                                    isSelected ? 'bg-white/20 text-white' : 'bg-[var(--brand-orange-soft)] text-[var(--brand-orange)]'
                                 }`}>
                                     HTML
                                 </span>
@@ -419,16 +386,16 @@ const CourseTabsBlock: React.FC<{ block: PageBlock; isBuilder?: boolean }> = ({ 
                                 };
                                 handleTabClick(customTab);
                             }}
-                            className={`px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all shrink-0 cursor-pointer flex items-center gap-1.5 ${
+                            className={`px-4 py-2 rounded-full text-xs sm:text-sm font-bold border transition-all shrink-0 cursor-pointer flex items-center gap-1.5 ${
                                 isSelected
-                                    ? 'bg-sky-600 text-white shadow-md shadow-sky-600/30'
-                                    : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200/80 dark:border-slate-800 shadow-2xs'
+                                    ? 'bg-[var(--brand-blue)] text-white border-[var(--brand-blue)] shadow-sm'
+                                    : 'bg-[var(--surface)] text-[var(--text-secondary)] border-[var(--border)] hover:border-[var(--brand-blue-border)]'
                             }`}
                         >
                             <span>{cat.name}</span>
                             {cat.courses_count !== undefined && cat.courses_count > 0 && (
-                                <span className={`text-[10px] px-1.5 py-0.5 rounded-full ${
-                                    isSelected ? 'bg-white/20 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
+                                <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-en-num ${
+                                    isSelected ? 'bg-white/20 text-white' : 'bg-[var(--bg-subtle)] text-[var(--text-muted)]'
                                 }`}>
                                     {cat.courses_count}
                                 </span>
@@ -440,7 +407,7 @@ const CourseTabsBlock: React.FC<{ block: PageBlock; isBuilder?: boolean }> = ({ 
 
             {/* TAB CONTENT: EITHER CUSTOM HTML WIDGET OR COURSES GRID */}
             {activeTab?.type === 'html' ? (
-                <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-6 sm:p-8 shadow-xs">
+                <div className="bg-[var(--surface)] rounded-3xl border border-[var(--border)] p-6 sm:p-8 shadow-xs">
                     {activeTab.cssContent && (
                         <style>{activeTab.cssContent}</style>
                     )}
@@ -454,161 +421,25 @@ const CourseTabsBlock: React.FC<{ block: PageBlock; isBuilder?: boolean }> = ({ 
                 /* Course Cards Grid */
                 <div>
                     {loading ? (
-                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
+                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                             {[1, 2, 3].map((n) => (
-                                <div key={n} className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-100 dark:border-slate-800 p-4 animate-pulse space-y-4">
-                                    <div className="h-48 bg-slate-200 dark:bg-slate-800 rounded-xl" />
-                                    <div className="h-6 bg-slate-200 dark:bg-slate-800 rounded w-3/4" />
-                                    <div className="h-4 bg-slate-200 dark:bg-slate-800 rounded w-1/2" />
+                                <div key={n} className="bg-[var(--surface)] rounded-[22px] border border-[var(--border)] p-4 animate-pulse space-y-4">
+                                    <div className="aspect-video bg-[var(--bg-subtle)] rounded-xl" />
+                                    <div className="h-5 bg-[var(--bg-subtle)] rounded w-3/4" />
+                                    <div className="h-4 bg-[var(--bg-subtle)] rounded w-1/2" />
                                 </div>
                             ))}
                         </div>
                     ) : courses.length === 0 ? (
-                        <div className="text-center py-12 bg-white dark:bg-slate-900 rounded-2xl border border-slate-100 dark:border-slate-800 text-slate-500 dark:text-slate-400 space-y-2">
-                            <BookOpen className="w-10 h-10 text-slate-300 dark:text-slate-600 mx-auto" />
-                            <p className="font-semibold">{t.courses.emptyCourses}</p>
+                        <div className="text-center py-12 bg-[var(--surface)] rounded-3xl border border-dashed border-[var(--border-strong)] text-[var(--text-muted)] space-y-2">
+                            <BookOpen className="w-10 h-10 opacity-40 mx-auto" />
+                            <p className="font-semibold text-[var(--text-primary)]">{t.courses.emptyCourses}</p>
                         </div>
                     ) : (
-                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 lg:gap-8">
-                            {courses.map((course) => {
-                                const thumbUrl = getImageUrl((course as any).thumbnail || course.thumbnail_url);
-                                return (
-                                    <div
-                                        key={course.id}
-                                        className="group bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/90 dark:border-slate-800 shadow-xs hover:shadow-2xl hover:border-sky-400 dark:hover:border-sky-500 transition-all flex flex-col overflow-hidden relative"
-                                    >
-                                        {/* Thumbnail Header */}
-                                        <Link to={`/courses/${course.slug}`} className="block relative aspect-video bg-slate-900 overflow-hidden cursor-pointer group/thumb">
-                                            {thumbUrl ? (
-                                                <img
-                                                    src={thumbUrl}
-                                                    alt={course.title}
-                                                    className="w-full h-full object-cover group-hover:scale-105 group-hover/thumb:scale-105 transition-transform duration-500"
-                                                    onError={(e) => {
-                                                        (e.currentTarget as HTMLElement).style.display = 'none';
-                                                        const fallback = (e.currentTarget.parentElement?.querySelector('.fallback-thumb') as HTMLElement);
-                                                        if (fallback) fallback.style.display = 'flex';
-                                                    }}
-                                                />
-                                            ) : null}
-                                            <div className={`fallback-thumb w-full h-full ${thumbUrl ? 'hidden' : 'flex'} items-center justify-center bg-gradient-to-tr from-slate-800 to-sky-950 text-white`}>
-                                                <BookOpen className="w-12 h-12 text-sky-400 opacity-60" />
-                                            </div>
-
-                                            {/* Discount Badge */}
-                                            {course.discount_percent && course.discount_percent > 0 ? (
-                                                <span className="absolute top-3 right-3 px-3 py-1 text-xs font-black bg-rose-600 text-white rounded-xl shadow-md">
-                                                    {course.discount_percent}% ছাড়
-                                                </span>
-                                            ) : course.price === 0 ? (
-                                                <span className="absolute top-3 right-3 px-3 py-1 text-xs font-black bg-emerald-600 text-white rounded-xl shadow-md">
-                                                    ফ্রি কোর্স
-                                                </span>
-                                            ) : null}
-
-                                            {/* Category Pill on image */}
-                                            {course.categories && course.categories.length > 0 && (
-                                                <span className="absolute bottom-3 left-3 px-2.5 py-1 text-[11px] font-bold bg-black/70 backdrop-blur-xs text-white rounded-lg">
-                                                    {course.categories[0].name}
-                                                </span>
-                                            )}
-                                        </Link>
-
-                                        {/* Content Body */}
-                                        <div className="p-5 sm:p-6 flex-1 flex flex-col justify-between space-y-4">
-                                            <div className="space-y-3">
-                                                <div className="flex items-center gap-2 text-xs font-semibold text-slate-400">
-                                                    <span className="flex items-center gap-1">
-                                                        <Video className="w-3.5 h-3.5 text-sky-500" />
-                                                        <span>{course.lessons_count || 0} টি ক্লাস</span>
-                                                    </span>
-                                                    <span>•</span>
-                                                    <span className="flex items-center gap-1">
-                                                        <Users className="w-3.5 h-3.5 text-sky-500" />
-                                                        <span>{course.enrollments_count || 0} জন শিক্ষার্থী</span>
-                                                    </span>
-                                                </div>
-
-                                                <h3 className="text-base sm:text-lg font-black text-slate-900 dark:text-slate-100 transition-colors line-clamp-2">
-                                                    <Link
-                                                        to={`/courses/${course.slug}`}
-                                                        className="hover:text-sky-600 dark:hover:text-sky-400 transition-colors cursor-pointer"
-                                                    >
-                                                        {course.title}
-                                                    </Link>
-                                                </h3>
-
-                                                {/* Course feature checklist */}
-                                                <div className="space-y-1.5 pt-1 text-xs text-slate-600 dark:text-slate-300">
-                                                    {((course.features && Array.isArray(course.features) && course.features.length > 0)
-                                                        ? course.features.filter((f: any) => typeof f === 'string' && f.trim().length > 0)
-                                                        : [
-                                                            'লাইভ ও ফুল HD রেকর্ডেড ক্লাস আর্কাইভ',
-                                                            'চ্যাপ্টারভিত্তিক লেকচার শিট ও প্রশ্নব্যাংক',
-                                                            'NexPilot AI ২৪/৭ ইনস্ট্যান্ট ডাউট সলভার',
-                                                        ]
-                                                    ).slice(0, 4).map((feat: string, fIdx: number) => (
-                                                        <div key={fIdx} className="flex items-start gap-1.5">
-                                                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0 mt-0.5" />
-                                                            <span className="line-clamp-1 leading-tight">{feat}</span>
-                                                        </div>
-                                                    ))}
-                                                </div>
-                                            </div>
-
-                                            {/* Pricing & Instructor Row */}
-                                            <div className="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-3">
-                                                <div className="flex items-center justify-between">
-                                                    <div className="text-xs font-medium text-slate-500 truncate mr-2">
-                                                        ইন্সট্রাক্টর: <span className="font-bold text-slate-800 dark:text-slate-200">
-                                                            {course.instructors && course.instructors.length > 0 
-                                                                ? course.instructors[0].name 
-                                                                : (course.instructor?.name || 'অভিজ্ঞ মেন্টর')}
-                                                        </span>
-                                                    </div>
-
-                                                    <div className="text-right shrink-0">
-                                                        {course.price === 0 ? (
-                                                            <span className="text-lg font-black text-emerald-600">ফ্রি</span>
-                                                        ) : (
-                                                            <div className="flex items-baseline gap-1.5">
-                                                                <span className="text-xl font-black text-sky-600 dark:text-sky-400">
-                                                                    {formatBDT(
-                                                                        course.sale_price !== null && course.sale_price !== undefined && Number(course.sale_price) < Number(course.price)
-                                                                            ? Number(course.sale_price)
-                                                                            : (course.effective_price ?? Number(course.price))
-                                                                    )}
-                                                                </span>
-                                                                {course.sale_price !== null && course.sale_price !== undefined && Number(course.sale_price) < Number(course.price) && (
-                                                                    <span className="text-xs text-slate-400 line-through">
-                                                                        {formatBDT(course.price)}
-                                                                    </span>
-                                                                )}
-                                                            </div>
-                                                        )}
-                                                    </div>
-                                                </div>
-
-                                                {/* Action buttons */}
-                                                <div className="grid grid-cols-2 gap-2 pt-1">
-                                                    <Link
-                                                        to={`/courses/${course.slug}`}
-                                                        className="py-2.5 px-3 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 font-bold text-xs text-slate-700 dark:text-slate-200 text-center transition-all cursor-pointer"
-                                                    >
-                                                        বিস্তারিত দেখুন
-                                                    </Link>
-                                                    <Link
-                                                        to={`/checkout/${course.slug}`}
-                                                        className="py-2.5 px-3 rounded-xl bg-gradient-to-r from-sky-500 via-sky-600 to-sky-700 hover:from-sky-600 hover:to-sky-800 font-bold text-xs text-white text-center transition-all shadow-md shadow-sky-500/20 cursor-pointer"
-                                                    >
-                                                        কোর্সটি কিনুন
-                                                    </Link>
-                                                </div>
-                                            </div>
-                                        </div>
-                                    </div>
-                                );
-                            })}
+                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                            {courses.map((course) => (
+                                <PublicCourseCard key={course.id} course={course} />
+                            ))}
                         </div>
                     )}
                 </div>
@@ -689,30 +520,30 @@ const FeaturesBlock: React.FC<{ block: PageBlock; isBuilder?: boolean }> = ({ bl
     };
 
     return (
-        <section className="bg-slate-900 text-white py-20">
-            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <section className="py-16 bg-[var(--bg-alt)] border-y border-[var(--border)]">
+            <div className="max-w-[1240px] mx-auto px-5">
                 {(sectionTag || sectionTitle) && (
-                    <div className="text-center max-w-2xl mx-auto mb-16 space-y-3">
+                    <div className="text-center max-w-2xl mx-auto mb-10 space-y-2">
                         {sectionTag && (
-                            <span className="text-xs font-bold uppercase tracking-widest text-sky-400">{sectionTag}</span>
+                            <span className="text-xs font-bold uppercase tracking-wider text-[var(--brand-blue)]">{sectionTag}</span>
                         )}
                         {sectionTitle && (
-                            <h2 className="text-3xl sm:text-4xl font-extrabold tracking-tight">{sectionTitle}</h2>
+                            <h2 className="text-2xl sm:text-3xl font-bold text-[var(--text-primary)] tracking-tight">{sectionTitle}</h2>
                         )}
                         {sectionSub && (
-                            <p className="text-slate-400 text-sm sm:text-base">{sectionSub}</p>
+                            <p className="text-[var(--text-secondary)] text-sm sm:text-base">{sectionSub}</p>
                         )}
                     </div>
                 )}
 
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
                     {items.map((item: any, idx: number) => (
-                        <div key={item.id || idx} className="bg-slate-800/80 p-8 rounded-2xl border border-slate-700/60 space-y-4">
-                            <div className="w-12 h-12 rounded-xl bg-sky-500/20 text-sky-400 flex items-center justify-center">
+                        <div key={item.id || idx} className="rounded-[22px] p-6 bg-[var(--surface)] border border-[var(--border)] hover:-translate-y-1 hover:border-[var(--brand-blue-border)] hover:shadow-lg transition-all space-y-3">
+                            <div className="w-12 h-12 rounded-2xl bg-[var(--brand-blue-soft)] text-[var(--brand-blue)] dark:text-blue-300 flex items-center justify-center">
                                 {getIcon(item.icon)}
                             </div>
-                            <h3 className="text-xl font-bold">{item.title}</h3>
-                            <p className="text-sm text-slate-400 leading-relaxed">
+                            <h3 className="text-lg font-bold text-[var(--text-primary)]">{item.title}</h3>
+                            <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
                                 {item.desc}
                             </p>
                         </div>
@@ -736,22 +567,23 @@ const CtaBannerBlock: React.FC<{ block: PageBlock; isBuilder?: boolean }> = ({ b
     const buttonText = getLocalizedText(s.buttonText, s.buttonText_en, language) || 'Browse Courses';
 
     const bgGradient = s.bgColor === 'slate'
-        ? 'from-slate-900 via-slate-800 to-slate-900'
-        : 'from-sky-700 via-sky-600 to-amber-600';
+        ? 'from-[#0F172A] via-[#1E293B] to-[#0F172A]'
+        : 'from-[#0F172A] via-[#1E3A8A] to-[#EA580C]';
 
     return (
-        <section className={`py-16 bg-gradient-to-r ${bgGradient} text-white`}>
-            <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 text-center space-y-6">
+        <section className="py-12 max-w-[1240px] mx-auto px-5">
+            <div className={`rounded-[28px] p-8 sm:p-12 bg-gradient-to-br ${bgGradient} text-white shadow-2xl text-center space-y-5`}>
                 {badge && (
-                    <span className="inline-block px-4 py-1.5 rounded-full bg-white/10 text-white text-xs font-bold uppercase tracking-widest backdrop-blur-xs">
-                        {badge}
+                    <span className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-white/15 border border-white/25 text-white text-xs font-bold">
+                        <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+                        <span>{badge}</span>
                     </span>
                 )}
-                <h2 className="text-3xl sm:text-4xl lg:text-5xl font-black tracking-tight leading-tight">
+                <h2 className="text-2xl sm:text-4xl font-bold tracking-tight leading-snug max-w-3xl mx-auto">
                     {title}
                 </h2>
                 {subtitle && (
-                    <p className="text-base sm:text-lg text-white/80 max-w-2xl mx-auto leading-relaxed">
+                    <p className="text-sm sm:text-base text-white/85 max-w-2xl mx-auto leading-relaxed">
                         {subtitle}
                     </p>
                 )}
@@ -759,10 +591,10 @@ const CtaBannerBlock: React.FC<{ block: PageBlock; isBuilder?: boolean }> = ({ b
                     <div className="pt-2">
                         <Link
                             to={s.buttonLink || '/courses'}
-                            className="inline-flex items-center gap-2 px-8 py-4 rounded-xl bg-white text-slate-900 font-bold text-base hover:bg-slate-100 shadow-xl transition-all cursor-pointer"
+                            className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-white text-slate-900 font-bold text-sm hover:-translate-y-0.5 shadow-lg transition-all cursor-pointer"
                         >
                             <span>{buttonText}</span>
-                            <ArrowRight className="w-5 h-5 text-sky-600" />
+                            <ArrowRight className="w-4 h-4 text-[var(--brand-blue)]" />
                         </Link>
                     </div>
                 )}
@@ -1186,26 +1018,27 @@ const TeachersShowcaseBlock: React.FC<{ block: PageBlock; isBuilder?: boolean }>
     });
 
     return (
-        <section className="py-16 sm:py-24 bg-white dark:bg-slate-950 border-b border-slate-100 dark:border-slate-800">
-            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-                <div className="text-center max-w-3xl mx-auto mb-10 space-y-3">
-                    {sectionTag && (
-                        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-sky-100 dark:bg-sky-950 text-sky-700 dark:text-sky-300 text-xs font-bold uppercase tracking-wider">
-                            <GraduationCap className="w-3.5 h-3.5" />
-                            <span>{sectionTag}</span>
-                        </div>
-                    )}
-                    <h2 className="text-2xl sm:text-4xl font-black text-slate-900 dark:text-white tracking-tight">
-                        {sectionTitle}
-                    </h2>
-                    {sectionSub && (
-                        <p className="text-sm sm:text-base text-slate-600 dark:text-slate-400">
-                            {sectionSub}
-                        </p>
-                    )}
+        <section className="py-16 bg-[var(--bg-alt)] border-y border-[var(--border)]">
+            <div className="max-w-[1240px] mx-auto px-5">
+                <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-9">
+                    <div>
+                        {sectionTag && (
+                            <span className="text-xs font-bold uppercase tracking-wider text-[var(--brand-orange)]">
+                                {sectionTag}
+                            </span>
+                        )}
+                        <h2 className="text-2xl sm:text-3xl font-bold text-[var(--text-primary)] mt-1 tracking-tight">
+                            {sectionTitle}
+                        </h2>
+                        {sectionSub && (
+                            <p className="text-sm text-[var(--text-secondary)] mt-1 max-w-xl">
+                                {sectionSub}
+                            </p>
+                        )}
+                    </div>
 
                     {/* Filter Pills */}
-                    <div className="flex flex-wrap items-center justify-center gap-2 pt-4">
+                    <div className="flex flex-wrap items-center gap-2">
                         {[
                             { key: 'all', label: 'সকল মেন্টর' },
                             { key: 'hsc', label: 'এইচএসসি (HSC)' },
@@ -1216,10 +1049,10 @@ const TeachersShowcaseBlock: React.FC<{ block: PageBlock; isBuilder?: boolean }>
                                 key={btn.key}
                                 type="button"
                                 onClick={() => setFilter(btn.key as any)}
-                                className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                                className={`px-4 py-1.5 rounded-full text-xs font-bold border transition-all cursor-pointer ${
                                     filter === btn.key
-                                        ? 'bg-sky-600 text-white shadow-md shadow-sky-600/20'
-                                        : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200'
+                                        ? 'bg-[var(--brand-blue)] text-white border-[var(--brand-blue)] shadow-sm'
+                                        : 'bg-[var(--surface)] text-[var(--text-secondary)] border-[var(--border)] hover:border-[var(--brand-blue-border)]'
                                 }`}
                             >
                                 {btn.label}
@@ -1228,40 +1061,42 @@ const TeachersShowcaseBlock: React.FC<{ block: PageBlock; isBuilder?: boolean }>
                     </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-                    {filtered.map((t) => (
-                        <div
+                <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
+                    {filtered.map((t, idx) => (
+                        <Link
                             key={t.id}
-                            className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-5 text-center shadow-sm hover:shadow-lg hover:border-sky-300 transition-all group"
+                            to={`/teachers/${t.id}`}
+                            className="flex items-center gap-4 p-4 rounded-2xl bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--brand-blue-border)] hover:-translate-y-1 hover:shadow-lg transition-all"
                         >
-                            <div className="relative w-28 h-28 mx-auto mb-4 rounded-2xl overflow-hidden bg-slate-100 dark:bg-slate-800 border-2 border-sky-100 dark:border-sky-900/40">
+                            <div
+                                className="relative w-16 h-16 rounded-2xl overflow-hidden shrink-0 grid place-items-center text-white font-en-num text-xl font-extrabold"
+                                style={{
+                                    background: idx % 2 === 0
+                                        ? 'linear-gradient(135deg, #1E3A8A, #2563EB)'
+                                        : 'linear-gradient(135deg, #C2410C, #FD731C)',
+                                }}
+                            >
                                 {t.photo_url ? (
-                                    <img src={getImageUrl(t.photo_url)} alt={t.name} className="w-full h-full object-cover group-hover:scale-105 transition-transform" />
+                                    <img src={getImageUrl(t.photo_url)} alt={t.name} className="w-full h-full object-cover object-top" />
                                 ) : (
-                                    <div className="w-full h-full flex items-center justify-center text-sky-500 font-black text-2xl">
-                                        {t.name.charAt(0)}
-                                    </div>
+                                    t.name.charAt(0).toUpperCase()
                                 )}
                             </div>
-                            <h3 className="font-bold text-base text-slate-900 dark:text-white mb-0.5 group-hover:text-sky-600 transition-colors">
-                                {t.name}
-                            </h3>
-                            <p className="text-xs font-semibold text-sky-600 dark:text-sky-400">
-                                {t.designation || 'শিক্ষক ও মেন্টর'}
-                            </p>
-                            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 line-clamp-1">
-                                {t.institution || 'Monologue Edu'}
-                            </p>
-                            <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800">
-                                <Link
-                                    to={`/teachers/${t.id}`}
-                                    className="text-xs font-bold text-sky-600 hover:text-sky-700 flex items-center justify-center gap-1"
-                                >
-                                    <span>প্রোফাইল দেখুন</span>
-                                    <ArrowRight className="w-3.5 h-3.5" />
-                                </Link>
+                            <div className="min-w-0">
+                                <h3 className="font-bold text-[var(--text-primary)] truncate">
+                                    {t.name}
+                                </h3>
+                                <p className="text-xs font-semibold text-[var(--brand-blue)] dark:text-blue-300 truncate">
+                                    {t.designation || 'শিক্ষক ও মেন্টর'}
+                                </p>
+                                <p className="text-xs text-[var(--text-muted)] mt-0.5 truncate">
+                                    {t.institution || 'Monologue Edu'}
+                                </p>
+                                <span className="inline-block text-[11px] font-bold text-[var(--brand-orange)] mt-1">
+                                    সম্পূর্ণ প্রোফাইল →
+                                </span>
                             </div>
-                        </div>
+                        </Link>
                     ))}
                 </div>
             </div>
@@ -1453,54 +1288,51 @@ const FaqAccordionBlock: React.FC<{ block: PageBlock; isBuilder?: boolean }> = (
     const [openIdx, setOpenIdx] = useState<number | null>(0);
 
     return (
-        <section className="py-16 sm:py-24 bg-slate-50 dark:bg-slate-900/60 border-b border-slate-100 dark:border-slate-800">
-            <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
-                <div className="text-center max-w-3xl mx-auto mb-12 space-y-3">
-                    {sectionTag && (
-                        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-sky-100 dark:bg-sky-950 text-sky-700 dark:text-sky-300 text-xs font-bold uppercase tracking-wider">
-                            <HelpCircle className="w-3.5 h-3.5 text-sky-600" />
-                            <span>{sectionTag}</span>
-                        </div>
-                    )}
-                    <h2 className="text-2xl sm:text-4xl font-black text-slate-900 dark:text-white tracking-tight">
-                        {sectionTitle}
-                    </h2>
-                    {sectionSub && (
-                        <p className="text-sm sm:text-base text-slate-600 dark:text-slate-400">
-                            {sectionSub}
-                        </p>
-                    )}
-                </div>
+        <section className="py-16 max-w-3xl mx-auto px-5">
+            <div className="text-center mb-8 space-y-1.5">
+                {sectionTag && (
+                    <span className="text-xs font-bold uppercase tracking-wider text-[var(--brand-blue)]">
+                        {sectionTag}
+                    </span>
+                )}
+                <h2 className="text-2xl sm:text-3xl font-bold text-[var(--text-primary)] tracking-tight">
+                    {sectionTitle}
+                </h2>
+                {sectionSub && (
+                    <p className="text-sm text-[var(--text-secondary)]">
+                        {sectionSub}
+                    </p>
+                )}
+            </div>
 
-                <div className="space-y-3.5">
-                    {items.map((faq: any, idx: number) => {
-                        const isOpen = openIdx === idx;
-                        return (
-                            <div
-                                key={faq.id || idx}
-                                className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-xs transition-colors"
+            <div className="space-y-3">
+                {items.map((faq: any, idx: number) => {
+                    const isOpen = openIdx === idx;
+                    return (
+                        <div
+                            key={faq.id || idx}
+                            className="bg-[var(--surface)] border border-[var(--border)] rounded-2xl overflow-hidden transition-colors"
+                        >
+                            <button
+                                type="button"
+                                onClick={() => setOpenIdx(isOpen ? null : idx)}
+                                className="w-full text-left px-5 py-4 flex items-center justify-between gap-4 font-bold text-sm sm:text-base text-[var(--text-primary)] cursor-pointer"
                             >
-                                <button
-                                    type="button"
-                                    onClick={() => setOpenIdx(isOpen ? null : idx)}
-                                    className="w-full text-left p-5 flex items-center justify-between gap-4 font-bold text-sm sm:text-base text-slate-900 dark:text-white cursor-pointer hover:text-sky-600 transition-colors"
-                                >
-                                    <span>{faq.q}</span>
-                                    <div className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 transition-transform ${
-                                        isOpen ? 'bg-sky-100 text-sky-600 rotate-180 dark:bg-sky-950' : 'bg-slate-100 text-slate-400 dark:bg-slate-800'
-                                    }`}>
-                                        <ChevronDown className="w-4 h-4" />
-                                    </div>
-                                </button>
-                                {isOpen && (
-                                    <div className="px-5 pb-5 pt-1 text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed border-t border-slate-100 dark:border-slate-800/60">
-                                        {faq.a}
-                                    </div>
-                                )}
-                            </div>
-                        );
-                    })}
-                </div>
+                                <span>{faq.q}</span>
+                                <ChevronDown
+                                    className={`w-5 h-5 text-[var(--brand-blue)] shrink-0 transition-transform ${
+                                        isOpen ? 'rotate-180' : ''
+                                    }`}
+                                />
+                            </button>
+                            {isOpen && (
+                                <div className="px-5 pb-4 text-sm text-[var(--text-secondary)] leading-relaxed">
+                                    {faq.a}
+                                </div>
+                            )}
+                        </div>
+                    );
+                })}
             </div>
         </section>
     );

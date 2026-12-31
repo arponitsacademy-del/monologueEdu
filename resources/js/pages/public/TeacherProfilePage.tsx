@@ -1,23 +1,15 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
-import { apiClient, formatBDT, getImageUrl } from '../../api/client';
+import { apiClient, getImageUrl } from '../../api/client';
 import { Course } from '../../types';
+import { PublicCourseCard } from '../../components/shared/PublicCourseCard';
 import {
     GraduationCap,
     BookOpen,
-    Users,
-    Star,
-    Award,
     CheckCircle2,
-    ArrowRight,
     Loader2,
-    ChevronRight,
     Sparkles,
-    Video,
-    Check,
-    Share2,
-    Globe,
-    FileText
+    MessageSquare,
 } from 'lucide-react';
 
 interface TeacherData {
@@ -50,7 +42,6 @@ export const TeacherProfilePage: React.FC = () => {
         try {
             setLoading(true);
             setError(null);
-            
             const res = await apiClient.get(`/teachers/${id}`);
             if (res.data?.teacher) {
                 setTeacher(res.data.teacher);
@@ -68,8 +59,8 @@ export const TeacherProfilePage: React.FC = () => {
 
     if (loading) {
         return (
-            <div className="min-h-[60vh] flex flex-col items-center justify-center text-slate-400">
-                <Loader2 className="w-10 h-10 animate-spin text-sky-500 mb-3" />
+            <div className="min-h-[60vh] flex flex-col items-center justify-center text-[var(--text-muted)]">
+                <Loader2 className="w-10 h-10 animate-spin text-[var(--brand-blue)] mb-3" />
                 <p className="text-sm font-semibold">শিক্ষকের প্রোফাইল লোড হচ্ছে...</p>
             </div>
         );
@@ -77,17 +68,17 @@ export const TeacherProfilePage: React.FC = () => {
 
     if (error || !teacher) {
         return (
-            <div className="max-w-2xl mx-auto px-4 py-20 text-center space-y-4">
-                <div className="w-16 h-16 rounded-2xl bg-rose-50 dark:bg-rose-950/40 text-rose-600 flex items-center justify-center mx-auto">
+            <div className="max-w-2xl mx-auto px-5 py-20 text-center space-y-4">
+                <div className="w-16 h-16 rounded-2xl bg-[var(--danger-soft)] text-rose-600 grid place-items-center mx-auto">
                     <GraduationCap className="w-8 h-8" />
                 </div>
-                <h2 className="text-xl font-bold text-slate-800 dark:text-slate-200">
+                <h2 className="text-xl font-bold text-[var(--text-primary)]">
                     {error || 'শিক্ষকের প্রোফাইল পাওয়া যায়নি'}
                 </h2>
-                <p className="text-sm text-slate-500">অনুগ্রহ করে ইউআরএল চেক করুন অথবা হোমপেজে ফিরে যান।</p>
+                <p className="text-sm text-[var(--text-muted)]">অনুগ্রহ করে ইউআরএল চেক করুন অথবা হোমপেজে ফিরে যান।</p>
                 <Link
                     to="/"
-                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-sky-500 text-white font-bold text-xs hover:bg-sky-600 transition-colors shadow-md"
+                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[var(--brand-blue)] text-white font-bold text-xs shadow-glow-blue"
                 >
                     হোমপেজে ফিরে যান
                 </Link>
@@ -95,293 +86,159 @@ export const TeacherProfilePage: React.FC = () => {
         );
     }
 
+    const photoSrc = teacher.photo_url ? getImageUrl(teacher.photo_url) : '';
+    const skills = teacher.expertise
+        ? teacher.expertise.split(',').map((s) => s.trim()).filter(Boolean)
+        : ['Academic Mentorship', 'Concept Mastery'];
+
     return (
-        <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 pb-24 transition-colors font-sans">
-            {/* Breadcrumb Navigation */}
-            <div className="border-b border-slate-200/80 dark:border-slate-800 bg-white/70 dark:bg-slate-900/70 backdrop-blur-md sticky top-16 z-20">
-                <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-                    <Link to="/" className="hover:text-sky-600 dark:hover:text-sky-400 transition-colors">
-                        হোম
-                    </Link>
-                    <ChevronRight className="w-3.5 h-3.5" />
-                    <Link to="/" className="hover:text-sky-600 dark:hover:text-sky-400 transition-colors">
-                        ইন্সট্রাক্টরবৃন্দ
-                    </Link>
-                    <ChevronRight className="w-3.5 h-3.5" />
-                    <span className="font-semibold text-slate-800 dark:text-slate-200">{teacher.name}</span>
+        <div className="py-10 max-w-[1240px] mx-auto px-5 space-y-10">
+            {/* Breadcrumb */}
+            <nav className="flex items-center gap-2 text-xs font-semibold text-[var(--text-muted)]">
+                <Link to="/" className="hover:text-[var(--brand-blue)]">হোম</Link>
+                <span>/</span>
+                <Link to="/#mentors" className="hover:text-[var(--brand-blue)]">মেন্টর প্যানেল</Link>
+                <span>/</span>
+                <span className="text-[var(--brand-blue)]">{teacher.name}</span>
+            </nav>
+
+            {/* Hero Profile Card */}
+            <section className="rounded-[28px] p-7 sm:p-9 bg-[var(--surface)] border border-[var(--border)] shadow-md grid md:grid-cols-[220px_minmax(0,1fr)] gap-8 items-center">
+                <div
+                    className="relative w-48 h-48 md:w-[220px] md:h-[220px] mx-auto rounded-3xl overflow-hidden grid place-items-center text-white font-en-num text-5xl font-extrabold shadow-xl"
+                    style={{ background: 'linear-gradient(135deg, #1E3A8A, #FD731C)' }}
+                >
+                    {photoSrc ? (
+                        <img src={photoSrc} alt={teacher.name} className="w-full h-full object-cover object-top" />
+                    ) : (
+                        (teacher.name || 'T').charAt(0).toUpperCase()
+                    )}
+                    <span className="absolute bottom-3 right-3 px-2.5 py-1 rounded-full bg-emerald-500 text-white text-[11px] font-bold shadow">
+                        ✓ ভেরিফায়েড
+                    </span>
                 </div>
-            </div>
 
-            {/* Profile Hero Header (Bondi Pathshala Inspired Layout) */}
-            <section className="bg-gradient-to-b from-sky-50/70 via-white to-slate-50 dark:from-slate-900 dark:via-slate-950 dark:to-slate-950 pt-8 pb-12 border-b border-slate-200/60 dark:border-slate-800">
-                <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-                    <div className="bg-white dark:bg-slate-900 rounded-[28px] p-6 sm:p-10 border border-slate-200/90 dark:border-slate-800 shadow-xl shadow-slate-200/40 dark:shadow-none flex flex-col md:flex-row items-center md:items-start gap-8 lg:gap-10">
-                        {/* Arched Portrait Box */}
-                        <div className="relative shrink-0 w-52 sm:w-60">
-                            <div className="relative aspect-[3/3.8] rounded-3xl overflow-hidden bg-gradient-to-b from-sky-400 via-sky-600 to-slate-950 dark:from-sky-500 dark:via-sky-800 dark:to-slate-950 flex items-end justify-center shadow-lg">
-                                {/* Soft radial glow */}
-                                <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-white/20 via-transparent to-transparent pointer-events-none" />
+                <div className="space-y-4 text-center md:text-left">
+                    <div className="flex flex-wrap justify-center md:justify-start gap-2">
+                        <span className="px-3 py-1 rounded-full bg-[var(--brand-blue-soft)] text-[var(--brand-blue)] dark:text-blue-300 text-xs font-bold border border-[var(--brand-blue-border)]">
+                            {teacher.institution || 'Monologue Edu Faculty'}
+                        </span>
+                    </div>
 
-                                {/* Sparkle stars */}
-                                <div className="absolute top-4 right-5 text-sky-200/60 pointer-events-none animate-pulse">
-                                    <Sparkles className="w-4 h-4" />
-                                </div>
-                                <div className="absolute top-12 left-4 text-cyan-200/40 pointer-events-none">
-                                    <Sparkles className="w-3 h-3" />
-                                </div>
+                    <div>
+                        <h1 className="text-3xl sm:text-4xl font-bold text-[var(--text-primary)]">{teacher.name}</h1>
+                        <p className="text-base font-semibold text-[var(--brand-blue)] dark:text-blue-300 mt-1">
+                            {teacher.designation || 'শিক্ষক মেন্টর'}
+                        </p>
+                    </div>
 
-                                {/* Arched contour ring */}
-                                <div className="absolute inset-1.5 rounded-t-full border border-sky-300/30 pointer-events-none" />
-
-                                {/* Top Left Institution Badge */}
-                                <div className="absolute top-3 left-3 z-10 px-2.5 py-1 rounded-full bg-slate-950/60 backdrop-blur-md border border-white/20 text-xs font-black text-white flex items-center gap-1 shadow-xs">
-                                    <span>{teacher.institution || 'BUET'}</span>
-                                </div>
-
-                                {/* Top Right Golden Crest */}
-                                <div className="absolute top-3 right-3 z-10 w-7 h-7 rounded-full bg-amber-400/25 backdrop-blur-md border border-amber-300/50 flex items-center justify-center text-amber-300 shadow-xs">
-                                    <Award className="w-4 h-4" />
-                                </div>
-
-                                {/* Photo / Avatar */}
-                                <div className="w-full h-[90%] relative flex items-end justify-center overflow-hidden">
-                                    {teacher.photo_url ? (
-                                        <img
-                                            src={teacher.photo_url}
-                                            alt={teacher.name}
-                                            className="w-full h-full object-cover object-top drop-shadow-md"
-                                        />
-                                    ) : (
-                                        <div className="w-full h-full flex flex-col items-center justify-center text-white">
-                                            <div className="w-16 h-16 rounded-full bg-white/10 backdrop-blur-xs border border-white/20 flex items-center justify-center text-3xl font-black mb-1">
-                                                {(teacher.name || 'T').charAt(0).toUpperCase()}
-                                            </div>
-                                            <span className="text-xs font-bold text-sky-200">শিক্ষক মেন্টর</span>
-                                        </div>
-                                    )}
-                                </div>
-                            </div>
-
-                            {/* Verified check badge at bottom right */}
-                            <div className="absolute -bottom-2 -right-2 bg-emerald-500 text-white p-2 rounded-2xl shadow-lg border-2 border-white dark:border-slate-800 flex items-center gap-1" title="ভেরিফাইড শিক্ষক">
-                                <CheckCircle2 className="w-4 h-4" />
-                            </div>
+                    <div className="grid grid-cols-3 gap-3 max-w-md mx-auto md:mx-0">
+                        <div className="p-3 rounded-2xl bg-[var(--bg)] border border-[var(--border)]">
+                            <strong className="block font-en-num text-xl text-[var(--text-primary)]">
+                                {courses.length || teacher.courses_count || 0}
+                            </strong>
+                            <span className="text-xs text-[var(--text-muted)]">চলমান কোর্স</span>
                         </div>
-
-                        {/* Details & Information */}
-                        <div className="flex-1 text-center md:text-left space-y-4">
-                            <div>
-                                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 text-xs font-bold border border-sky-200/80 dark:border-sky-800/80 mb-2.5">
-                                    <Sparkles className="w-3.5 h-3.5 text-sky-500" />
-                                    <span>মনোলগ এডু ফ্যাকাল্টি মেম্বার</span>
-                                </div>
-
-                                <h1 className="text-2xl sm:text-4xl font-black text-slate-900 dark:text-white tracking-tight">
-                                    {teacher.name}
-                                </h1>
-
-                                <p className="text-base sm:text-lg font-bold text-sky-600 dark:text-sky-400 mt-1">
-                                    {teacher.designation}
-                                </p>
-                            </div>
-
-                            {/* Institution Badge */}
-                            {teacher.institution && (
-                                <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 text-xs sm:text-sm font-semibold border border-slate-200 dark:border-slate-700">
-                                    <GraduationCap className="w-4 h-4 text-sky-500 shrink-0" />
-                                    <span>শিক্ষা প্রতিষ্ঠান: <strong>{teacher.institution}</strong></span>
-                                </div>
-                            )}
-
-                            {/* Bio */}
-                            <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed max-w-3xl">
-                                {teacher.bio || 'মনোলগ এডুর অভিজ্ঞ ও নিবেদিতপ্রাণ শিক্ষক। শিক্ষার্থীদের জন্য জটিল বিষয়গুলো সহজ ও সাবলীলভাবে উপস্থাপন করে কনসেপচুয়াল মাস্টারি তৈরি করাই তাঁর প্রধান লক্ষ্য।'}
-                            </p>
-
-                            {/* Quick Stats Bar */}
-                            <div className="pt-2 flex flex-wrap items-center justify-center md:justify-start gap-3 text-xs font-semibold">
-                                <div className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 shadow-2xs">
-                                    <BookOpen className="w-4 h-4 text-sky-500" />
-                                    <span>কোর্স: <strong className="text-slate-900 dark:text-slate-100 font-bold">{teacher.courses_count || courses.length} টি</strong></span>
-                                </div>
-
-                                <div className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 shadow-2xs">
-                                    <Users className="w-4 h-4 text-emerald-500" />
-                                    <span>মোট শিক্ষার্থী: <strong className="text-slate-900 dark:text-slate-100 font-bold">{teacher.total_students ? teacher.total_students.toLocaleString('en-US') : '১২,৫০০'}+ জন</strong></span>
-                                </div>
-
-                                <div className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 shadow-2xs">
-                                    <Star className="w-4 h-4 text-amber-500 fill-amber-400" />
-                                    <span>শিক্ষক রেটিং: <strong className="text-slate-900 dark:text-slate-100 font-bold">৫.০ (টপ রেটেড)</strong></span>
-                                </div>
-
-                                {teacher.experience && (
-                                    <div className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 shadow-2xs">
-                                        <Award className="w-4 h-4 text-sky-500" />
-                                        <span>অভিজ্ঞতা: <strong className="text-slate-900 dark:text-slate-100 font-bold">{teacher.experience}</strong></span>
-                                    </div>
-                                )}
-                            </div>
+                        <div className="p-3 rounded-2xl bg-[var(--bg)] border border-[var(--border)]">
+                            <strong className="block font-en-num text-xl text-[var(--text-primary)]">
+                                {teacher.total_students ? `${teacher.total_students.toLocaleString('en-US')}+` : '10,000+'}
+                            </strong>
+                            <span className="text-xs text-[var(--text-muted)]">শিক্ষার্থী</span>
                         </div>
+                        <div className="p-3 rounded-2xl bg-[var(--bg)] border border-[var(--border)]">
+                            <strong className="block font-en-num text-xl text-[var(--text-primary)]">5.0★</strong>
+                            <span className="text-xs text-[var(--text-muted)]">রেটিং</span>
+                        </div>
+                    </div>
+
+                    <div className="flex flex-wrap justify-center md:justify-start gap-3">
+                        <a
+                            href="#teacher-courses"
+                            className="px-5 py-2.5 rounded-full bg-[var(--brand-blue)] hover:bg-[var(--brand-blue-hover)] text-white text-sm font-bold shadow-glow-blue transition-all"
+                        >
+                            কোর্সগুলো দেখো ↓
+                        </a>
+                        <Link
+                            to="/courses"
+                            className="px-5 py-2.5 rounded-full border border-[var(--border-strong)] text-sm font-bold text-[var(--text-primary)] hover:border-[var(--brand-blue)] transition-colors"
+                        >
+                            সকল কোর্স →
+                        </Link>
                     </div>
                 </div>
             </section>
 
-            {/* Courses Section ("শিক্ষকের পরিচালিত কোর্সসমূহ") */}
-            <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-12 space-y-6">
-                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-slate-200/80 dark:border-slate-800 pb-4">
-                    <div>
-                        <h2 className="text-xl sm:text-3xl font-black text-slate-900 dark:text-white flex items-center gap-2.5">
-                            <BookOpen className="w-6 h-6 sm:w-7 sm:h-7 text-sky-500" />
-                            <span>শিক্ষকের পরিচালিত কোর্সসমূহ</span>
-                        </h2>
-                        <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-                            {teacher.name} স্যারের তত্ত্বাবধানে অনুষ্ঠিত সকল চলমান ও স্পেশাল কোর্স
-                        </p>
+            {/* Bio + Highlights */}
+            <div className="grid lg:grid-cols-[1.45fr_1fr] gap-6">
+                <div className="rounded-3xl p-6 bg-[var(--surface)] border border-[var(--border)] space-y-4">
+                    <h2 className="text-xl font-bold text-[var(--text-primary)]">শিক্ষক পরিচিতি ও অভিজ্ঞতা</h2>
+                    <p className="text-[15px] leading-[1.88] text-[var(--text-secondary)]">
+                        {teacher.bio ||
+                            'মনোলগ এডুর অভিজ্ঞ ও নিবেদিতপ্রাণ শিক্ষক। শিক্ষার্থীদের জন্য জটিল বিষয়গুলো সহজ ও সাবলীলভাবে উপস্থাপন করে কনসেপচুয়াল মাস্টারি তৈরি করাই তাঁর প্রধান লক্ষ্য।'}
+                    </p>
+                    <div className="flex flex-wrap gap-2 pt-2">
+                        {skills.map((s) => (
+                            <span
+                                key={s}
+                                className="px-3 py-1 rounded-full bg-[var(--brand-blue-soft)] text-[var(--brand-blue)] dark:text-blue-300 border border-[var(--brand-blue-border)] text-xs font-bold"
+                            >
+                                {s}
+                            </span>
+                        ))}
                     </div>
+                </div>
 
-                    <span className="text-xs font-bold px-3.5 py-1.5 rounded-full bg-sky-100 text-sky-800 dark:bg-sky-950/60 dark:text-sky-300 self-start sm:self-auto border border-sky-200 dark:border-sky-800">
+                <div className="rounded-3xl p-6 bg-[var(--surface)] border border-[var(--border)] space-y-3">
+                    <h2 className="text-xl font-bold flex items-center gap-2 text-[var(--text-primary)]">
+                        <Sparkles className="w-5 h-5 text-[var(--brand-orange)]" /> প্রধান বৈশিষ্ট্য
+                    </h2>
+                    {[
+                        { icon: GraduationCap, t: 'শিক্ষাপ্রতিষ্ঠান', d: teacher.institution || 'Monologue Edu' },
+                        { icon: CheckCircle2, t: 'পড়ানোর পদ্ধতি', d: 'বেসিক থেকে অ্যাডভান্সড, পরীক্ষাভিত্তিক ও সহজ উপস্থাপন' },
+                        { icon: MessageSquare, t: 'অভিজ্ঞতা ও সাপোর্ট', d: teacher.experience || 'সরাসরি ডাউট সলভিং ও নিয়মিত গাইডলাইন' },
+                    ].map((h) => {
+                        const Icon = h.icon;
+                        return (
+                            <div key={h.t} className="flex gap-3 p-3.5 rounded-2xl bg-[var(--bg)] border border-[var(--border)]">
+                                <span className="w-8 h-8 rounded-xl bg-[var(--brand-orange-soft)] text-[var(--brand-orange)] grid place-items-center shrink-0">
+                                    <Icon className="w-4 h-4" />
+                                </span>
+                                <div>
+                                    <strong className="block text-sm text-[var(--text-primary)]">{h.t}</strong>
+                                    <span className="text-xs text-[var(--text-secondary)]">{h.d}</span>
+                                </div>
+                            </div>
+                        );
+                    })}
+                </div>
+            </div>
+
+            {/* Courses Taught */}
+            <section id="teacher-courses" className="scroll-mt-24">
+                <div className="flex items-center justify-between gap-3 flex-wrap mb-5">
+                    <h2 className="text-2xl font-bold text-[var(--text-primary)]">{teacher.name}-এর কোর্সসমূহ</h2>
+                    <span className="px-3 py-1 rounded-full bg-[var(--brand-blue-soft)] text-[var(--brand-blue)] dark:text-blue-300 border border-[var(--brand-blue-border)] text-xs font-bold">
                         {courses.length} টি সক্রিয় কোর্স
                     </span>
                 </div>
 
-                {courses.length === 0 ? (
-                    <div className="bg-white dark:bg-slate-900 rounded-3xl p-12 text-center border border-slate-200/80 dark:border-slate-800 space-y-3">
-                        <BookOpen className="w-12 h-12 text-slate-300 dark:text-slate-600 mx-auto" />
-                        <h3 className="text-base font-bold text-slate-800 dark:text-slate-200">বর্তমানে কোনো কোর্স পাওয়া যায়নি</h3>
-                        <p className="text-xs text-slate-400">এই শিক্ষকের নতুন ব্যাচ খুব শীঘ্রই শুরু হবে।</p>
-                        <Link
-                            to="/courses"
-                            className="inline-flex items-center gap-1.5 text-xs font-bold text-sky-600 hover:underline pt-2"
-                        >
-                            <span>সকল কোর্স দেখুন</span>
-                            <ArrowRight className="w-3.5 h-3.5" />
-                        </Link>
+                {courses.length > 0 ? (
+                    <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
+                        {courses.map((c) => (
+                            <PublicCourseCard key={c.id} course={c} />
+                        ))}
                     </div>
                 ) : (
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 lg:gap-8">
-                        {courses.map((course) => (
-                            <div
-                                key={course.id}
-                                className="group bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/90 dark:border-slate-800 shadow-xs hover:shadow-2xl hover:border-sky-400 dark:hover:border-sky-500 transition-all flex flex-col justify-between overflow-hidden relative"
-                            >
-                                <div>
-                                    {/* Thumbnail */}
-                                    <Link to={`/courses/${course.slug}`} className="block relative aspect-video w-full bg-slate-950 overflow-hidden cursor-pointer group/thumb">
-                                        {(course.thumbnail || (course as any).thumbnail_url) ? (
-                                            <img
-                                                src={getImageUrl(course.thumbnail || (course as any).thumbnail_url)}
-                                                alt={course.title}
-                                                className="w-full h-full object-cover group-hover:scale-105 group-hover/thumb:scale-105 transition-transform duration-500"
-                                                onError={(e) => {
-                                                    (e.currentTarget as HTMLElement).style.display = 'none';
-                                                    const fallback = (e.currentTarget.parentElement?.querySelector('.fallback-thumb') as HTMLElement);
-                                                    if (fallback) fallback.style.display = 'flex';
-                                                }}
-                                            />
-                                        ) : null}
-                                        <div className={`fallback-thumb w-full h-full ${(course.thumbnail || (course as any).thumbnail_url) ? 'hidden' : 'flex'} items-center justify-center bg-gradient-to-tr from-slate-800 to-sky-950 text-white`}>
-                                            <BookOpen className="w-12 h-12 text-sky-400 opacity-60" />
-                                        </div>
-
-                                        {/* Discount Badge */}
-                                        {course.discount_percent && course.discount_percent > 0 ? (
-                                            <span className="absolute top-3 right-3 px-3 py-1 text-xs font-black bg-rose-600 text-white rounded-xl shadow-md">
-                                                {course.discount_percent}% ছাড়
-                                            </span>
-                                        ) : course.price === 0 ? (
-                                            <span className="absolute top-3 right-3 px-3 py-1 text-xs font-black bg-emerald-600 text-white rounded-xl shadow-md">
-                                                ফ্রি কোর্স
-                                            </span>
-                                        ) : null}
-                                    </Link>
-
-                                    {/* Details */}
-                                    <div className="p-5 sm:p-6 space-y-3">
-                                        <div className="flex items-center gap-2 text-xs font-semibold text-slate-400">
-                                            <span className="flex items-center gap-1">
-                                                <Video className="w-3.5 h-3.5 text-sky-500" />
-                                                <span>{course.lessons_count || 0} টি ক্লাস</span>
-                                            </span>
-                                            <span>•</span>
-                                            <span className="flex items-center gap-1">
-                                                <Users className="w-3.5 h-3.5 text-emerald-500" />
-                                                <span>{course.enrollments_count || 0} জন শিক্ষার্থী</span>
-                                            </span>
-                                        </div>
-
-                                        <h3 className="text-base sm:text-lg font-black text-slate-900 dark:text-slate-100 transition-colors line-clamp-2">
-                                            <Link
-                                                to={`/courses/${course.slug}`}
-                                                className="hover:text-sky-600 dark:hover:text-sky-400 transition-colors cursor-pointer"
-                                            >
-                                                {course.title}
-                                            </Link>
-                                        </h3>
-
-                                        {/* Course feature checklist */}
-                                        <div className="space-y-1.5 pt-1 text-xs text-slate-600 dark:text-slate-300">
-                                            {((course.features && Array.isArray(course.features) && course.features.length > 0)
-                                                ? course.features.filter((f: any) => typeof f === 'string' && f.trim().length > 0)
-                                                : [
-                                                    'লাইভ ও ফুল HD রেকর্ডেড ক্লাস আর্কাইভ',
-                                                    'চ্যাপ্টারভিত্তিক লেকচার শিট ও প্রশ্নব্যাংক',
-                                                    'NexPilot AI ২৪/৭ ইনস্ট্যান্ট ডাউট সলভার',
-                                                ]
-                                            ).slice(0, 4).map((feat: string, fIdx: number) => (
-                                                <div key={fIdx} className="flex items-start gap-1.5">
-                                                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0 mt-0.5" />
-                                                    <span className="line-clamp-1 leading-tight">{feat}</span>
-                                                </div>
-                                            ))}
-                                        </div>
-                                    </div>
-                                </div>
-
-                                {/* Footer & Action */}
-                                <div className="p-5 sm:p-6 pt-0 space-y-3">
-                                    <div className="pt-4 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between">
-                                        <span className="text-xs text-slate-500 font-medium">কোর্স ফি:</span>
-                                        <div className="text-right">
-                                            {course.price === 0 ? (
-                                                <span className="text-lg font-black text-emerald-600">ফ্রি</span>
-                                            ) : (
-                                                <div className="flex items-baseline gap-1.5">
-                                                    <span className="text-xl font-black text-sky-600 dark:text-sky-400">
-                                                        {formatBDT(
-                                                            course.sale_price !== null && course.sale_price !== undefined && Number(course.sale_price) < Number(course.price)
-                                                                ? Number(course.sale_price)
-                                                                : (course.effective_price ?? Number(course.price))
-                                                        )}
-                                                    </span>
-                                                    {course.sale_price && course.sale_price < course.price && (
-                                                        <span className="text-xs text-slate-400 line-through">
-                                                            {formatBDT(course.price)}
-                                                        </span>
-                                                    )}
-                                                </div>
-                                            )}
-                                        </div>
-                                    </div>
-
-                                    {/* Action buttons */}
-                                    <div className="grid grid-cols-2 gap-2 pt-1">
-                                        <Link
-                                            to={`/courses/${course.slug}`}
-                                            className="py-2.5 px-3 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 font-bold text-xs text-slate-700 dark:text-slate-200 text-center transition-all cursor-pointer"
-                                        >
-                                            বিস্তারিত দেখুন
-                                        </Link>
-                                        <Link
-                                            to={`/checkout/${course.slug}`}
-                                            className="py-2.5 px-3 rounded-xl bg-sky-500 hover:bg-sky-600 font-bold text-xs text-white text-center transition-all shadow-sm cursor-pointer"
-                                        >
-                                            কোর্সটি কিনুন
-                                        </Link>
-                                    </div>
-                                </div>
-                            </div>
-                        ))}
+                    <div className="rounded-3xl p-10 bg-[var(--surface)] border border-[var(--border)] text-center space-y-3">
+                        <BookOpen className="w-10 h-10 text-[var(--text-muted)] opacity-50 mx-auto" />
+                        <p className="font-bold text-[var(--text-primary)]">মূল একাডেমিক ফ্যাকাল্টি ও মেন্টর</p>
+                        <p className="text-sm text-[var(--text-secondary)]">আসন্ন ব্যাচগুলোতে ক্লাস ও একাডেমিক গাইডলাইন পরিচালনা করছেন।</p>
+                        <Link
+                            to="/courses"
+                            className="inline-block px-5 py-2.5 rounded-full bg-[var(--brand-blue)] text-white text-sm font-bold"
+                        >
+                            সবগুলো কোর্স দেখো →
+                        </Link>
                     </div>
                 )}
             </section>

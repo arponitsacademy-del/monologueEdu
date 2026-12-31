@@ -13,7 +13,7 @@ export const RegisterPage: React.FC = () => {
     const { settings } = useSettings();
     const navigate = useNavigate();
 
-    const logoUrl = settings?.logo_url || settings?.header_settings?.logo_url;
+    const logoUrl = settings?.logo_url || settings?.header_settings?.logo_url || '/assets/monologue-logo.png';
     const [logoError, setLogoError] = useState(false);
 
     const [name, setName] = useState('');
@@ -116,42 +116,55 @@ export const RegisterPage: React.FC = () => {
 
     return (
         <div className="min-h-[85vh] flex items-center justify-center px-4 py-12">
-            <div className="max-w-md w-full space-y-8 bg-white dark:bg-slate-900 p-8 rounded-3xl border border-slate-200/80 dark:border-slate-800 shadow-xl">
-                <div className="text-center space-y-3">
+            <div className="max-w-[460px] w-full space-y-6 bg-[var(--surface)] p-7 sm:p-8 rounded-3xl border border-[var(--border)] shadow-2xl animate-pop-in">
+                <div className="text-center space-y-2.5">
                     {logoUrl && !logoError ? (
                         <Link to="/" className="inline-block transition-transform hover:scale-105 mx-auto">
                             <img
                                 src={logoUrl}
-                                alt={settings?.site_name || 'Logo'}
+                                alt={settings?.site_name || 'Monologue Edu'}
                                 onError={() => setLogoError(true)}
-                                className="h-12 sm:h-14 w-auto object-contain mx-auto max-w-[220px]"
+                                className="h-11 sm:h-12 w-auto object-contain mx-auto max-w-[200px]"
                             />
                         </Link>
                     ) : (
-                        <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-sky-500 to-amber-500 flex items-center justify-center text-white mx-auto shadow-md shadow-sky-500/20">
+                        <div className="w-12 h-12 rounded-2xl bg-[var(--brand-blue)] flex items-center justify-center text-white mx-auto shadow-glow-blue">
                             <BookOpen className="w-6 h-6" />
                         </div>
                     )}
                     <div>
-                        <h2 className="text-2xl font-black text-slate-900 dark:text-slate-100 tracking-tight">
+                        <h2 className="text-xl sm:text-2xl font-bold text-[var(--text-primary)] tracking-tight">
                             {t.auth.registerTitle}
                         </h2>
-                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                        <p className="text-xs text-[var(--text-muted)] mt-1">
                             {t.auth.registerSub}
                         </p>
                     </div>
                 </div>
 
+                {/* Handoff Segmented Auth Switcher */}
+                <div className="grid grid-cols-2 p-1 rounded-2xl bg-[var(--bg-subtle)] border border-[var(--border)]">
+                    <Link
+                        to="/login"
+                        className="py-2 rounded-xl text-sm font-bold text-center text-[var(--text-muted)] hover:text-[var(--brand-blue)] transition-colors"
+                    >
+                        লগইন
+                    </Link>
+                    <div className="py-2 rounded-xl text-sm font-bold text-center bg-[var(--surface)] text-[var(--brand-orange)] shadow-sm">
+                        নতুন অ্যাকাউন্ট
+                    </div>
+                </div>
+
                 {error && (
-                    <div className="p-4 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/50 text-rose-700 dark:text-rose-300 text-xs flex items-center gap-2">
+                    <div className="p-3.5 rounded-xl bg-[var(--danger-soft)] border border-[var(--danger-border)] text-rose-700 dark:text-rose-300 text-xs flex items-center gap-2">
                         <AlertCircle className="w-4 h-4 shrink-0" />
                         <span>{error}</span>
                     </div>
                 )}
 
-                <form onSubmit={handleRegister} className="space-y-4">
+                <form onSubmit={handleRegister} className="space-y-3.5">
                     <div>
-                        <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+                        <label className="block text-xs font-bold text-[var(--text-primary)] mb-1">
                             {t.auth.nameLabel}
                         </label>
                         <div className="relative">
@@ -161,14 +174,14 @@ export const RegisterPage: React.FC = () => {
                                 value={name}
                                 onChange={(e) => setName(e.target.value)}
                                 placeholder={t.auth.namePlaceholder}
-                                className="w-full pl-10 pr-4 py-3 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-800 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-hidden focus:ring-2 focus:ring-sky-500 focus:bg-white dark:focus:bg-slate-800 transition-all"
+                                className="w-full h-10 pl-10 pr-4 bg-[var(--bg)] border border-[var(--border-strong)] rounded-xl text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none focus:border-[var(--brand-blue)] transition-all"
                             />
-                            <User className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
+                            <User className="w-4 h-4 text-[var(--text-muted)] absolute left-3.5 top-3" />
                         </div>
                     </div>
 
                     <div>
-                        <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+                        <label className="block text-xs font-bold text-[var(--text-primary)] mb-1">
                             {t.auth.phoneLabel}
                         </label>
                         <div className="relative">
@@ -178,14 +191,14 @@ export const RegisterPage: React.FC = () => {
                                 value={phone}
                                 onChange={(e) => setPhone(e.target.value)}
                                 placeholder={t.auth.phonePlaceholder}
-                                className="w-full pl-10 pr-4 py-3 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-800 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-hidden focus:ring-2 focus:ring-sky-500 focus:bg-white dark:focus:bg-slate-800 transition-all"
+                                className="w-full h-10 pl-10 pr-4 bg-[var(--bg)] border border-[var(--border-strong)] rounded-xl text-sm font-en-num text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none focus:border-[var(--brand-blue)] transition-all"
                             />
-                            <Phone className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
+                            <Phone className="w-4 h-4 text-[var(--text-muted)] absolute left-3.5 top-3" />
                         </div>
                     </div>
 
                     <div>
-                        <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+                        <label className="block text-xs font-bold text-[var(--text-primary)] mb-1">
                             {t.auth.emailLabel}
                         </label>
                         <div className="relative">
@@ -195,14 +208,14 @@ export const RegisterPage: React.FC = () => {
                                 value={email}
                                 onChange={(e) => setEmail(e.target.value)}
                                 placeholder={t.auth.emailPlaceholder}
-                                className="w-full pl-10 pr-4 py-3 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-800 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-hidden focus:ring-2 focus:ring-sky-500 focus:bg-white dark:focus:bg-slate-800 transition-all"
+                                className="w-full h-10 pl-10 pr-4 bg-[var(--bg)] border border-[var(--border-strong)] rounded-xl text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none focus:border-[var(--brand-blue)] transition-all"
                             />
-                            <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
+                            <Mail className="w-4 h-4 text-[var(--text-muted)] absolute left-3.5 top-3" />
                         </div>
                     </div>
 
                     <div>
-                        <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+                        <label className="block text-xs font-bold text-[var(--text-primary)] mb-1">
                             {t.auth.passwordLabel}
                         </label>
                         <div className="relative">
@@ -213,14 +226,14 @@ export const RegisterPage: React.FC = () => {
                                 value={password}
                                 onChange={(e) => setPassword(e.target.value)}
                                 placeholder={t.auth.passwordPlaceholder}
-                                className="w-full pl-10 pr-4 py-3 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-800 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-hidden focus:ring-2 focus:ring-sky-500 focus:bg-white dark:focus:bg-slate-800 transition-all"
+                                className="w-full h-10 pl-10 pr-4 bg-[var(--bg)] border border-[var(--border-strong)] rounded-xl text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none focus:border-[var(--brand-blue)] transition-all"
                             />
-                            <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
+                            <Lock className="w-4 h-4 text-[var(--text-muted)] absolute left-3.5 top-3" />
                         </div>
                     </div>
 
                     <div>
-                        <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+                        <label className="block text-xs font-bold text-[var(--text-primary)] mb-1">
                             {t.auth.confirmPasswordLabel}
                         </label>
                         <div className="relative">
@@ -230,25 +243,25 @@ export const RegisterPage: React.FC = () => {
                                 value={passwordConfirmation}
                                 onChange={(e) => setPasswordConfirmation(e.target.value)}
                                 placeholder={t.auth.confirmPasswordPlaceholder}
-                                className="w-full pl-10 pr-4 py-3 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-800 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-hidden focus:ring-2 focus:ring-sky-500 focus:bg-white dark:focus:bg-slate-800 transition-all"
+                                className="w-full h-10 pl-10 pr-4 bg-[var(--bg)] border border-[var(--border-strong)] rounded-xl text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none focus:border-[var(--brand-blue)] transition-all"
                             />
-                            <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
+                            <Lock className="w-4 h-4 text-[var(--text-muted)] absolute left-3.5 top-3" />
                         </div>
                     </div>
 
                     <button
                         type="submit"
                         disabled={loading}
-                        className="w-full py-3.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold text-sm shadow-lg shadow-sky-600/30 flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-50 mt-2"
+                        className="w-full h-11 rounded-xl bg-gradient-to-r from-[#FD731C] to-[#EA580C] hover:brightness-105 text-white font-bold text-sm shadow-glow-orange flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-50 mt-2"
                     >
                         <span>{loading ? t.auth.processing : t.auth.completeRegisterBtn}</span>
                         <ArrowRight className="w-4 h-4" />
                     </button>
                 </form>
 
-                <div className="text-center text-xs text-slate-500 dark:text-slate-400 pt-3 border-t border-slate-100 dark:border-slate-800">
+                <div className="text-center text-xs text-[var(--text-muted)] pt-3 border-t border-[var(--border)]">
                     {t.auth.haveAccount}{' '}
-                    <Link to="/login" className="font-bold text-sky-600 hover:text-sky-700 dark:text-sky-400 dark:hover:text-sky-300">
+                    <Link to="/login" className="font-bold text-[var(--brand-blue)] hover:underline">
                         {t.auth.loginBtn}
                     </Link>
                 </div>

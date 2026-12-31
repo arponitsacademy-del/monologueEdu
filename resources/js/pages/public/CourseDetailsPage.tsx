@@ -4,41 +4,40 @@ import { apiClient, formatBDT, getImageUrl } from '../../api/client';
 import { Course } from '../../types';
 import { MathView } from '../../components/shared/MathView';
 import { useAuth } from '../../context/AuthContext';
-import { useLanguage } from '../../context/LanguageContext';
-import { 
-    BookOpen, 
-    Users, 
-    Clock, 
-    PlayCircle, 
-    CheckCircle2, 
-    Lock, 
-    Sparkles, 
-    ChevronDown, 
+import {
+    BookOpen,
+    Users,
+    Clock,
+    Play,
+    PlayCircle,
+    Check,
+    Lock,
+    Sparkles,
+    ChevronDown,
     ChevronUp,
-    ShieldCheck,
     ArrowRight,
-    Calendar,
-    GraduationCap,
     FileText,
     ExternalLink,
     X,
     Copy,
-    Check,
-    Key
+    Key,
+    HelpCircle,
+    Minus,
+    MonitorSmartphone,
+    Video,
 } from 'lucide-react';
 
 const DEFAULT_FEATURES = [
-    'Full HD video lectures & live discussions',
-    'Downloadable practice sheets & lecture notes',
-    'Direct Q&A doubt-solving support with instructors',
-    'Lifetime course access from any device',
+    'Full HD ভিডিও লেকচার ও লাইভ ডিসকাশন',
+    'অধ্যায়ভিত্তিক PDF লেকচার শিট ও প্র্যাকটিস নোট',
+    'অভিজ্ঞ মেন্টরদের সরাসরি ডাউট সলভিং সাপোর্ট',
+    'মোবাইল ও ল্যাপটপ—যেকোনো ডিভাইস থেকে অ্যাক্সেস',
 ];
 
 export const CourseDetailsPage: React.FC = () => {
     const { slug } = useParams<{ slug: string }>();
     const navigate = useNavigate();
     const { user } = useAuth();
-    const { t, language } = useLanguage();
 
     const [course, setCourse] = useState<Course | null>(null);
     const [isEnrolled, setIsEnrolled] = useState(false);
@@ -49,8 +48,8 @@ export const CourseDetailsPage: React.FC = () => {
     const [enrollingFree, setEnrollingFree] = useState(false);
     const [copiedCoupon, setCopiedCoupon] = useState(false);
     const [showHowToBuyModal, setShowHowToBuyModal] = useState(false);
+    const [collapsed, setCollapsed] = useState(false);
 
-    // Live countdown timer state (Matches user screenshot)
     const [timeLeft, setTimeLeft] = useState({
         days: 18,
         hours: 20,
@@ -77,7 +76,6 @@ export const CourseDetailsPage: React.FC = () => {
                     return;
                 }
             }
-            // Rolling live countdown based on day/month target
             const now = new Date();
             const target = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 18, 23, 59, 59);
             const diff = Math.max(0, target.getTime() - now.getTime());
@@ -101,11 +99,10 @@ export const CourseDetailsPage: React.FC = () => {
                 setCourse(data.course);
                 setIsEnrolled(data.is_enrolled || false);
                 setAccessKey(data.access_key || null);
-                // Expand all sections by default
                 if (data.course?.sections) {
                     const expanded: Record<number, boolean> = {};
-                    data.course.sections.forEach((s: any) => {
-                        expanded[s.id] = true;
+                    data.course.sections.forEach((s: any, idx: number) => {
+                        expanded[s.id] = idx === 0;
                     });
                     setOpenSections(expanded);
                 }
@@ -119,13 +116,13 @@ export const CourseDetailsPage: React.FC = () => {
     }, [slug]);
 
     const handleCopyAccessKey = (key: string) => {
-        navigator.clipboard.writeText(key);
+        navigator.clipboard?.writeText(key);
         setCopiedAccessKey(true);
         setTimeout(() => setCopiedAccessKey(false), 2500);
     };
 
     const toggleSection = (id: number) => {
-        setOpenSections(prev => ({ ...prev, [id]: !prev[id] }));
+        setOpenSections((prev) => ({ ...prev, [id]: !prev[id] }));
     };
 
     const handleFreeEnroll = async () => {
@@ -154,12 +151,12 @@ export const CourseDetailsPage: React.FC = () => {
 
     if (loading) {
         return (
-            <div className="max-w-7xl mx-auto px-4 py-20 animate-pulse space-y-8">
-                <div className="h-12 bg-slate-200 rounded-xl w-2/3" />
-                <div className="h-6 bg-slate-200 rounded w-1/3" />
-                <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-                    <div className="lg:col-span-2 h-96 bg-slate-200 rounded-2xl" />
-                    <div className="h-96 bg-slate-200 rounded-2xl" />
+            <div className="max-w-[1240px] mx-auto px-5 py-16 animate-pulse space-y-8">
+                <div className="h-10 bg-[var(--bg-subtle)] rounded-xl w-2/3" />
+                <div className="h-5 bg-[var(--bg-subtle)] rounded w-1/3" />
+                <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_364px] gap-8">
+                    <div className="h-96 bg-[var(--bg-subtle)] rounded-3xl" />
+                    <div className="h-96 bg-[var(--bg-subtle)] rounded-3xl" />
                 </div>
             </div>
         );
@@ -167,574 +164,695 @@ export const CourseDetailsPage: React.FC = () => {
 
     if (!course) return null;
 
-    const allInstructors: any[] = (course.instructors && course.instructors.length > 0)
-        ? course.instructors
-        : (course.instructor ? [course.instructor] : []);
+    const allInstructors: any[] =
+        course.instructors && course.instructors.length > 0
+            ? course.instructors
+            : course.instructor
+            ? [course.instructor]
+            : [];
 
     const firstLessonId = course.sections?.[0]?.lessons?.[0]?.id;
+    const firstPreviewLesson = course.sections
+        ?.flatMap((s) => s.lessons || [])
+        .find((l) => l.is_preview);
     const totalEnrolled = (course.fake_enrollment_count || 0) + (course.enrollments_count || 0);
-    const courseFeatures = (course.features && course.features.length > 0) ? course.features : DEFAULT_FEATURES;
+    const courseFeatures =
+        course.features && course.features.length > 0
+            ? course.features.filter((f: any) => typeof f === 'string' && f.trim().length > 0)
+            : DEFAULT_FEATURES;
 
-    const effectivePrice = course.sale_price !== null && course.sale_price !== undefined && Number(course.sale_price) < Number(course.price)
+    const regularPrice = Number(course.price || 0);
+    const hasDiscount =
+        course.sale_price !== null &&
+        course.sale_price !== undefined &&
+        Number(course.sale_price) < regularPrice;
+    const effectivePrice = hasDiscount
         ? Number(course.sale_price)
-        : (course.effective_price ?? Number(course.price));
-    const hasDiscount = course.sale_price !== null && course.sale_price !== undefined && Number(course.sale_price) < Number(course.price);
+        : Number(course.effective_price ?? regularPrice);
+    const saveAmount = hasDiscount ? Math.max(0, Math.round(regularPrice - effectivePrice)) : 0;
+    const discountPercent =
+        course.discount_percent && course.discount_percent > 0
+            ? course.discount_percent
+            : hasDiscount && regularPrice > 0
+            ? Math.round(((regularPrice - effectivePrice) / regularPrice) * 100)
+            : 0;
+
     const isTimerActive = Boolean(course.enable_discount_timer);
     const promoCoupon = course.coupon_code || (isTimerActive ? 'ACPPOWERPLAY500' : '');
-    const discountAmount = hasDiscount ? Math.round(Number(course.price) - Number(course.sale_price)) : 500;
-    const discountText = course.coupon_discount_text || (hasDiscount ? `৳${discountAmount} ছাড়` : '৳৫০০ ছাড়');
+    const discountText = course.coupon_discount_text || (saveAmount > 0 ? `৳${saveAmount} ছাড়` : '৳৫০০ ছাড়');
+
+    const thumbUrl = getImageUrl(course.thumbnail || (course as any).thumbnail_url);
+    const categoryLabel =
+        course.categories && course.categories.length > 0
+            ? course.categories[0].name
+            : 'অনলাইন ব্যাচ';
 
     const handleApplyCoupon = () => {
-        if (navigator.clipboard) {
-            navigator.clipboard.writeText(promoCoupon);
+        if (navigator.clipboard && promoCoupon) {
+            navigator.clipboard.writeText(promoCoupon).catch(() => {});
         }
         setCopiedCoupon(true);
         setTimeout(() => setCopiedCoupon(false), 2500);
         navigate(`/checkout/${course.slug}?coupon=${promoCoupon}`);
     };
 
+    const checkoutDest = `/checkout/${course.slug}${promoCoupon ? `?coupon=${promoCoupon}` : ''}`;
+
     return (
-        <div className="bg-slate-50 min-h-screen pb-20">
-            {/* Header Hero */}
-            <div className="bg-slate-900 text-white pt-8 pb-14 sm:pt-10 sm:pb-20 lg:pt-10 lg:pb-28 border-b border-slate-800">
-                <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
-                        <div className="lg:col-span-8 space-y-3.5 sm:space-y-4">
-                            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-sky-500/20 text-sky-400 text-xs font-bold border border-sky-500/30">
-                                <Sparkles className="w-3.5 h-3.5" />
-                                <span>Online Batch</span>
+        <div className="relative py-8 sm:py-10">
+            <div className="max-w-[1240px] mx-auto px-5">
+                {/* Unified Continuous 2-Column Layout (Matching Handoff Architecture) */}
+                <div className="flex flex-col lg:grid lg:grid-cols-[minmax(0,1fr)_364px] gap-8 items-start">
+                    {/* LEFT COLUMN: Hero + Perks + Details + Syllabus + Mentors */}
+                    <div className="order-2 lg:order-1 space-y-6 min-w-0 w-full">
+                        {/* Breadcrumb */}
+                        <nav className="flex flex-wrap items-center gap-2 text-xs font-semibold text-[var(--text-muted)]">
+                            <Link to="/" className="hover:text-[var(--brand-blue)] transition-colors">হোম</Link>
+                            <span>/</span>
+                            <Link to="/courses" className="hover:text-[var(--brand-blue)] transition-colors">কোর্সসমূহ</Link>
+                            <span>/</span>
+                            <span className="text-[var(--brand-blue)] truncate max-w-[240px]">{course.title}</span>
+                        </nav>
+
+                        {/* Course Hero Header */}
+                        <div className="space-y-4">
+                            <div className="flex flex-wrap gap-2">
+                                <span className="px-3 py-1 rounded-full bg-[var(--brand-blue-soft)] text-[var(--brand-blue)] dark:text-blue-300 text-xs font-bold border border-[var(--brand-blue-border)]">
+                                    {categoryLabel}
+                                </span>
+                                {effectivePrice === 0 ? (
+                                    <span className="px-3 py-1 rounded-full bg-[var(--success-soft)] text-emerald-600 dark:text-emerald-300 text-xs font-bold border border-[var(--success-border)]">
+                                        ফ্রি কোর্স
+                                    </span>
+                                ) : discountPercent > 0 ? (
+                                    <span className="px-3 py-1 rounded-full bg-[var(--brand-orange-soft)] text-[var(--brand-orange)] text-xs font-bold border border-[var(--brand-orange-border)] font-en-num">
+                                        -{discountPercent}% ছাড়
+                                    </span>
+                                ) : null}
                             </div>
 
-                            <h1 className="text-2xl sm:text-3xl lg:text-4xl font-black tracking-tight leading-tight">
+                            <h1 className="text-2xl sm:text-4xl font-bold leading-snug text-[var(--text-primary)] tracking-tight">
                                 {course.title}
                             </h1>
 
-                            <p className="text-sm sm:text-base text-slate-300 leading-relaxed">
-                                {course.short_description || 'Special course prepared according to the complete syllabus.'}
+                            <p className="text-base text-[var(--text-secondary)] leading-relaxed">
+                                {course.short_description || 'সম্পূর্ণ সিলেবাস অনুযায়ী সাজানো স্পেশাল অনলাইন কোর্স।'}
                             </p>
 
-                            <div className="flex flex-wrap items-center gap-4 sm:gap-6 pt-1 text-xs sm:text-sm text-slate-400">
-                                <span className="flex items-center gap-1.5">
-                                    <BookOpen className="w-4 h-4 text-sky-400" />
-                                    {course.lessons_count || 0} Lessons
-                                </span>
-                                <span className="flex items-center gap-1.5">
-                                    <Users className="w-4 h-4 text-sky-400" />
-                                    {totalEnrolled} Students
-                                </span>
-                                {allInstructors.length > 0 && (
-                                    <div className="flex items-center gap-2 border-l border-slate-700/80 pl-4 sm:pl-5">
-                                        <div className="flex -space-x-2 overflow-hidden">
-                                            {allInstructors.slice(0, 3).map((inst: any) => {
-                                                const p = inst.photo_url || inst.teacher_profile?.photo_url || inst.teacherProfile?.photo_url;
-                                                return p ? (
-                                                    <img
-                                                        key={inst.id}
-                                                        src={getImageUrl(p)}
-                                                        alt={inst.name}
-                                                        className="inline-block h-6 w-6 rounded-full ring-2 ring-slate-900 object-cover object-top"
-                                                    />
-                                                ) : (
-                                                    <div
-                                                        key={inst.id}
-                                                        className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-sky-600 text-[10px] font-bold text-white ring-2 ring-slate-900"
-                                                    >
-                                                        {inst.name.charAt(0).toUpperCase()}
-                                                    </div>
-                                                );
-                                            })}
-                                        </div>
-                                        <span className="text-xs text-slate-300 font-medium">
-                                            ইন্সট্রাক্টর: <strong className="text-white font-bold">{allInstructors.map((i: any) => i.name).join(', ')}</strong>
+                            {/* Mentor Pills */}
+                            {allInstructors.length > 0 && (
+                                <div className="flex flex-wrap gap-2">
+                                    {allInstructors.map((inst: any) => {
+                                        const rawPhoto =
+                                            inst.photo_url ||
+                                            inst.teacher_profile?.photo_url ||
+                                            inst.teacherProfile?.photo_url;
+                                        const photoSrc = rawPhoto ? getImageUrl(rawPhoto) : '';
+                                        return (
+                                            <Link
+                                                key={inst.id}
+                                                to={`/teachers/${inst.id}`}
+                                                className="inline-flex items-center gap-2 pr-3 pl-1 py-1 rounded-full bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--brand-blue-border)] text-xs font-bold text-[var(--text-primary)] transition-all"
+                                            >
+                                                <span className="w-7 h-7 rounded-full overflow-hidden grid place-items-center text-white text-[10px] bg-gradient-to-br from-[#1E3A8A] to-[#FD731C] shrink-0">
+                                                    {photoSrc ? (
+                                                        <img src={photoSrc} alt={inst.name} className="w-full h-full object-cover object-top" />
+                                                    ) : (
+                                                        (inst.name || 'T').charAt(0).toUpperCase()
+                                                    )}
+                                                </span>
+                                                <span>{inst.name}</span>
+                                            </Link>
+                                        );
+                                    })}
+                                </div>
+                            )}
+
+                            {/* Meta Info Pills */}
+                            <div className="flex flex-wrap gap-2.5 pt-1">
+                                {[
+                                    { icon: Video, txt: `${course.lessons_count || 0} টি ক্লাস` },
+                                    { icon: Users, txt: `${totalEnrolled.toLocaleString('en-US')} শিক্ষার্থী` },
+                                    ...(course.class_starts_at ? [{ icon: Clock, txt: `ক্লাস শুরু: ${course.class_starts_at}` }] : []),
+                                    { icon: Sparkles, txt: '24/7 AI সাপোর্ট' },
+                                ].map((pill) => {
+                                    const Icon = pill.icon;
+                                    return (
+                                        <span
+                                            key={pill.txt}
+                                            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[var(--surface)] border border-[var(--border)] text-xs font-bold text-[var(--text-primary)] shadow-xs"
+                                        >
+                                            <Icon className="w-3.5 h-3.5 text-[var(--brand-blue)]" />
+                                            <span>{pill.txt}</span>
                                         </span>
-                                    </div>
-                                )}
+                                    );
+                                })}
                             </div>
                         </div>
 
-                        {/* Spacer column on desktop so hero right side accommodates the floating thumbnail card */}
-                        <div className="hidden lg:block lg:col-span-4" />
-                    </div>
-                </div>
-            </div>
+                        {/* Enrolled Access Key Card (if available) */}
+                        {isEnrolled && accessKey && (
+                            <div className="rounded-3xl p-5 bg-[var(--success-soft)] border border-[var(--success-border)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                <div className="flex items-center gap-3">
+                                    <span className="w-10 h-10 rounded-xl bg-emerald-600 text-white grid place-items-center shrink-0">
+                                        <Key className="w-5 h-5" />
+                                    </span>
+                                    <div>
+                                        <div className="text-xs font-bold text-emerald-700 dark:text-emerald-300">আপনার কোর্স অ্যাক্সেস কী</div>
+                                        <div className="font-mono font-extrabold text-sm text-[var(--text-primary)]">{accessKey}</div>
+                                    </div>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={() => handleCopyAccessKey(accessKey)}
+                                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer self-start sm:self-auto"
+                                >
+                                    {copiedAccessKey ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                                    <span>{copiedAccessKey ? 'কপি হয়েছে' : 'কপি করুন'}</span>
+                                </button>
+                            </div>
+                        )}
 
-            {/* Main Content Layout */}
-            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10">
-                    {/* Left: Description & Curriculum */}
-                    <div className="order-2 lg:order-1 lg:col-span-8 space-y-10 pt-8 sm:pt-10">
-                        {/* Course Overview */}
-                        <div className="bg-white p-6 sm:p-8 rounded-2xl border border-slate-200/80 shadow-2xs space-y-4">
-                            <h2 className="text-xl font-bold text-slate-900">Course Details & Overview</h2>
+                        {/* Perks Bento */}
+                        <section id="overview" className="rounded-3xl p-6 sm:p-7 bg-[var(--surface)] border border-[var(--border)] shadow-xs scroll-mt-24">
+                            <div className="flex items-center justify-between gap-3 flex-wrap mb-5">
+                                <div className="flex items-center gap-2.5">
+                                    <h2 className="text-xl font-bold text-[var(--text-primary)]">এই কোর্সে যা যা থাকছে</h2>
+                                    <span className="px-2.5 py-0.5 rounded-full bg-[var(--brand-orange-soft)] text-[var(--brand-orange)] border border-[var(--brand-orange-border)] text-xs font-bold">
+                                        {courseFeatures.length}টি ফিচার
+                                    </span>
+                                </div>
+                            </div>
+                            <div className="grid sm:grid-cols-2 gap-3">
+                                {courseFeatures.map((p, idx) => (
+                                    <div
+                                        key={idx}
+                                        className="flex items-center gap-3 p-3.5 rounded-2xl bg-[var(--bg)] border border-[var(--border)] text-sm font-semibold text-[var(--text-primary)]"
+                                    >
+                                        <span className="w-6 h-6 rounded-lg bg-[var(--success-soft)] text-emerald-600 dark:text-emerald-300 grid place-items-center shrink-0">
+                                            <Check className="w-3.5 h-3.5" />
+                                        </span>
+                                        <span>{p}</span>
+                                    </div>
+                                ))}
+                            </div>
+                        </section>
+
+                        {/* Course Details */}
+                        <section id="course-details" className="rounded-3xl p-6 sm:p-7 bg-[var(--surface)] border border-[var(--border)] shadow-xs space-y-4 scroll-mt-24">
+                            <div className="flex items-center justify-between gap-3 flex-wrap">
+                                <h2 className="text-xl font-bold flex items-center gap-2 text-[var(--text-primary)]">
+                                    <FileText className="w-5 h-5 text-[var(--brand-blue)]" />
+                                    <span>কোর্সের বিস্তারিত বিবরণ</span>
+                                </h2>
+                                {effectivePrice > 0 && !isEnrolled && (
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowHowToBuyModal(true)}
+                                        className="px-3.5 py-1.5 rounded-full border border-[var(--border-strong)] text-xs font-bold text-[var(--text-primary)] hover:border-[var(--brand-blue)] cursor-pointer"
+                                    >
+                                        কীভাবে কিনবো?
+                                    </button>
+                                )}
+                            </div>
+
                             {course.description ? (
                                 <MathView
                                     content={course.description}
-                                    className="text-sm text-slate-700 leading-relaxed"
+                                    className="text-[15px] text-[var(--text-secondary)] leading-[1.85]"
                                 />
                             ) : (
-                                <p className="text-sm text-slate-400 italic">Course details will be published soon.</p>
+                                <p className="text-sm text-[var(--text-muted)] italic">কোর্সের বিস্তারিত শীঘ্রই প্রকাশিত হবে।</p>
                             )}
-                        </div>
+                        </section>
 
-                        {/* Curriculum Preview */}
-                        <div className="bg-white p-6 sm:p-8 rounded-2xl border border-slate-200/80 shadow-2xs space-y-6">
-                            <div className="flex items-center justify-between border-b border-slate-100 pb-4">
-                                <div>
-                                    <h2 className="text-xl font-bold text-slate-900">Course Curriculum & Syllabus</h2>
-                                    <p className="text-xs text-slate-400 mt-0.5">
-                                        Total {course.sections?.length || 0} Sections • {course.lessons_count || 0} Lessons
-                                    </p>
-                                </div>
+                        {/* Real Curriculum & Syllabus */}
+                        <section id="syllabus" className="rounded-3xl p-6 sm:p-7 bg-[var(--surface)] border border-[var(--border)] shadow-xs scroll-mt-24">
+                            <div className="flex items-center justify-between gap-3 flex-wrap mb-4">
+                                <h2 className="text-xl font-bold text-[var(--text-primary)]">কোর্স কারিকুলাম ও সিলেবাস</h2>
+                                <span className="text-xs font-semibold text-[var(--text-muted)]">
+                                    মোট {course.sections?.length || 0} টি অধ্যায় • {course.lessons_count || 0} টি ক্লাস
+                                </span>
                             </div>
 
-                            <div className="space-y-3">
-                                {course.sections && course.sections.length > 0 ? (
-                                    course.sections.map((section, sIndex) => {
+                            {course.sections && course.sections.length > 0 ? (
+                                <div className="space-y-3">
+                                    {course.sections.map((section, sIndex) => {
                                         const isOpen = openSections[section.id];
                                         return (
                                             <div
                                                 key={section.id}
-                                                className="border border-slate-200 rounded-xl overflow-hidden"
+                                                className="rounded-2xl border border-[var(--border)] bg-[var(--bg)] overflow-hidden"
                                             >
                                                 <button
+                                                    type="button"
                                                     onClick={() => toggleSection(section.id)}
-                                                    className="w-full px-5 py-4 bg-slate-50/80 hover:bg-slate-100 flex items-center justify-between text-left transition-colors"
+                                                    className="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left font-bold text-sm text-[var(--text-primary)] cursor-pointer"
                                                 >
-                                                    <div>
-                                                        <span className="text-xs font-bold text-sky-600 uppercase tracking-wider block">
-                                                            Topic 0{sIndex + 1}
+                                                    <span>
+                                                        <span className="font-en-num text-[var(--brand-blue)] mr-2">
+                                                            Topic {String(sIndex + 1).padStart(2, '0')}
                                                         </span>
-                                                        <h4 className="text-base font-bold text-slate-800">
-                                                            {section.title}
-                                                        </h4>
-                                                    </div>
-                                                    <div className="flex items-center gap-3 text-xs text-slate-500">
-                                                        <span>{section.lessons?.length || 0} Classes</span>
-                                                        {isOpen ? <ChevronUp className="w-5 h-5 text-slate-400" /> : <ChevronDown className="w-5 h-5 text-slate-400" />}
-                                                    </div>
+                                                        {section.title}
+                                                    </span>
+                                                    <span className="inline-flex items-center gap-1.5 text-xs text-[var(--text-muted)] shrink-0">
+                                                        <span>{section.lessons?.length || 0} ক্লাস</span>
+                                                        {isOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                                                    </span>
                                                 </button>
 
                                                 {isOpen && (
-                                                    <div className="divide-y divide-slate-100 bg-white">
+                                                    <div className="px-4 pb-3 space-y-1.5 border-t border-[var(--border)] pt-2">
                                                         {section.lessons?.map((lesson, lIndex) => (
                                                             <div
                                                                 key={lesson.id}
-                                                                className="px-5 py-3.5 flex items-center justify-between hover:bg-slate-50/50 text-sm"
+                                                                className="flex items-center justify-between gap-2 py-2 px-2.5 rounded-xl bg-[var(--surface)] text-xs sm:text-sm"
                                                             >
-                                                                <div className="flex items-center gap-3">
-                                                                    {lesson.is_preview ? (
-                                                                        <PlayCircle className="w-4 h-4 text-emerald-600 shrink-0" />
+                                                                <span className="flex items-center gap-2 font-medium text-[var(--text-primary)] truncate">
+                                                                    {lesson.is_preview || isEnrolled ? (
+                                                                        <Play className="w-3.5 h-3.5 text-[var(--brand-blue)] fill-current shrink-0" />
                                                                     ) : (
-                                                                        <Lock className="w-4 h-4 text-slate-400 shrink-0" />
+                                                                        <Lock className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0" />
                                                                     )}
-                                                                    <span className="text-slate-700 font-medium">
-                                                                        Class {lIndex + 1}: {lesson.title}
-                                                                    </span>
-                                                                </div>
-
-                                                                <div className="flex items-center gap-3">
-                                                                    {lesson.is_preview && (
-                                                                        <span className="text-[10px] font-black uppercase tracking-wider bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded">
-                                                                            Free Preview
+                                                                    {lesson.is_preview || isEnrolled ? (
+                                                                        <Link
+                                                                            to={`/learning/${course.id}/lessons/${lesson.id}`}
+                                                                            className="truncate hover:text-[var(--brand-blue)] transition-colors"
+                                                                        >
+                                                                            Class {lIndex + 1}: {lesson.title}
+                                                                        </Link>
+                                                                    ) : (
+                                                                        <span className="truncate">
+                                                                            Class {lIndex + 1}: {lesson.title}
                                                                         </span>
                                                                     )}
-                                                                    <span className="text-xs text-slate-400">
-                                                                        {lesson.duration_minutes} mins
-                                                                    </span>
-                                                                </div>
+                                                                </span>
+                                                                <span className="flex items-center gap-2 shrink-0">
+                                                                    {lesson.is_preview && (
+                                                                        <Link
+                                                                            to={`/learning/${course.id}/lessons/${lesson.id}`}
+                                                                            className="px-2 py-0.5 rounded-full bg-[var(--success-soft)] text-emerald-600 dark:text-emerald-300 text-[10px] font-extrabold border border-[var(--success-border)]"
+                                                                        >
+                                                                            PREVIEW
+                                                                        </Link>
+                                                                    )}
+                                                                    {lesson.duration_minutes > 0 && (
+                                                                        <span className="text-[11px] font-en-num text-[var(--text-muted)]">
+                                                                            {lesson.duration_minutes}m
+                                                                        </span>
+                                                                    )}
+                                                                </span>
                                                             </div>
                                                         ))}
                                                     </div>
                                                 )}
                                             </div>
                                         );
-                                    })
-                                ) : (
-                                    <p className="text-sm text-slate-400 text-center py-6">
-                                        Curriculum for this course will be published soon.
-                                    </p>
-                                )}
-                            </div>
-                        </div>
-
-                        {/* Instructors */}
-                        <div className="bg-white p-6 sm:p-8 rounded-3xl border border-slate-200/80 shadow-xs space-y-5">
-                            <div className="flex items-center gap-2">
-                                <div className="w-8 h-8 rounded-xl bg-sky-50 text-sky-600 flex items-center justify-center font-bold">
-                                    <GraduationCap className="w-5 h-5" />
+                                    })}
                                 </div>
-                                <h2 className="text-xl font-black text-slate-900 tracking-tight">কোর্স ইন্সট্রাক্টরবৃন্দ</h2>
-                            </div>
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            ) : (
+                                <div className="p-8 rounded-2xl border border-dashed border-[var(--border-strong)] bg-[var(--bg)] text-center text-sm text-[var(--text-secondary)]">
+                                    📅 এই কোর্সের সিলেবাস শীঘ্রই প্রকাশিত হবে।
+                                </div>
+                            )}
+                        </section>
+
+                        {/* Course Mentors */}
+                        <section className="rounded-3xl p-6 sm:p-7 bg-[var(--surface)] border border-[var(--border)] shadow-xs">
+                            <h2 className="text-xl font-bold mb-4 text-[var(--text-primary)]">কোর্সের অভিজ্ঞ মেন্টর প্যানেল</h2>
+                            <div className="grid sm:grid-cols-2 gap-4">
                                 {allInstructors.length > 0 ? (
                                     allInstructors.map((teacher: any) => {
-                                        const rawPhoto = teacher.photo_url 
-                                            || teacher.teacher_profile?.photo_url 
-                                            || teacher.teacherProfile?.photo_url 
-                                            || teacher.photo 
-                                            || teacher.avatar;
+                                        const rawPhoto =
+                                            teacher.photo_url ||
+                                            teacher.teacher_profile?.photo_url ||
+                                            teacher.teacherProfile?.photo_url ||
+                                            teacher.photo ||
+                                            teacher.avatar;
                                         const photoSrc = rawPhoto ? getImageUrl(rawPhoto) : '';
-                                        const designation = teacher.designation 
-                                            || teacher.teacher_profile?.designation 
-                                            || teacher.teacherProfile?.designation 
-                                            || 'অনলাইন শিক্ষক ও মেন্টর';
-                                        const institution = teacher.institution 
-                                            || teacher.teacher_profile?.institution 
-                                            || teacher.teacherProfile?.institution;
+                                        const designation =
+                                            teacher.designation ||
+                                            teacher.teacher_profile?.designation ||
+                                            teacher.teacherProfile?.designation ||
+                                            'অনলাইন শিক্ষক ও মেন্টর';
+                                        const institution =
+                                            teacher.institution ||
+                                            teacher.teacher_profile?.institution ||
+                                            teacher.teacherProfile?.institution;
 
                                         return (
-                                            <div 
-                                                key={teacher.id} 
-                                                className="p-4 sm:p-5 rounded-2xl border border-slate-100 bg-slate-50/70 hover:bg-white hover:border-sky-300 hover:shadow-md transition-all flex items-center gap-4 group"
+                                            <Link
+                                                key={teacher.id}
+                                                to={`/teachers/${teacher.id}`}
+                                                className="flex items-center gap-3.5 p-4 rounded-2xl bg-[var(--bg)] border border-[var(--border)] hover:border-[var(--brand-blue-border)] transition-all"
                                             >
-                                                {/* Teacher Photo / Avatar with rounded frame and fallback */}
-                                                <div className="relative w-16 h-16 sm:w-20 sm:h-20 rounded-2xl overflow-hidden shrink-0 bg-gradient-to-tr from-sky-500 to-amber-500 p-0.5 shadow-md shadow-sky-500/15 group-hover:scale-105 transition-transform">
+                                                <div className="w-14 h-14 rounded-2xl overflow-hidden grid place-items-center text-white font-bold shrink-0 bg-gradient-to-br from-[#1E3A8A] to-[#FD731C]">
                                                     {photoSrc ? (
-                                                        <img
-                                                            src={photoSrc}
-                                                            alt={teacher.name}
-                                                            className="w-full h-full object-cover object-top rounded-[14px] bg-slate-200"
-                                                            onError={(e) => {
-                                                                (e.currentTarget as HTMLElement).style.display = 'none';
-                                                                const fallback = e.currentTarget.parentElement?.querySelector('.teacher-fallback-avatar') as HTMLElement;
-                                                                if (fallback) fallback.style.display = 'flex';
-                                                            }}
-                                                        />
-                                                    ) : null}
-                                                    <div className={`teacher-fallback-avatar w-full h-full ${photoSrc ? 'hidden' : 'flex'} items-center justify-center rounded-[14px] bg-gradient-to-tr from-sky-600 to-slate-900 text-white font-black text-2xl`}>
-                                                        {teacher.name ? teacher.name.charAt(0).toUpperCase() : 'T'}
-                                                    </div>
-                                                </div>
-
-                                                {/* Teacher Details */}
-                                                <div className="min-w-0 flex-1">
-                                                    <Link 
-                                                        to={`/instructors/${teacher.id}`}
-                                                        className="font-black text-slate-900 text-base sm:text-lg hover:text-sky-600 transition-colors line-clamp-1 block cursor-pointer"
-                                                    >
-                                                        {teacher.name}
-                                                    </Link>
-                                                    <p className="text-xs text-sky-600 font-bold mt-0.5 line-clamp-1">
-                                                        {designation}
-                                                    </p>
-                                                    {institution && (
-                                                        <p className="text-[11px] text-slate-500 font-medium mt-0.5 line-clamp-1">
-                                                            {institution}
-                                                        </p>
+                                                        <img src={photoSrc} alt={teacher.name} className="w-full h-full object-cover object-top" />
+                                                    ) : (
+                                                        (teacher.name || 'T').charAt(0).toUpperCase()
                                                     )}
                                                 </div>
-                                            </div>
+                                                <div className="min-w-0">
+                                                    <h3 className="font-bold text-sm text-[var(--text-primary)] truncate">{teacher.name}</h3>
+                                                    <p className="text-xs text-[var(--brand-blue)] dark:text-blue-300 truncate">{designation}</p>
+                                                    {institution && (
+                                                        <p className="text-[11px] text-[var(--text-muted)] truncate">{institution}</p>
+                                                    )}
+                                                    <span className="text-[11px] font-bold text-[var(--brand-orange)]">প্রোফাইল দেখো →</span>
+                                                </div>
+                                            </Link>
                                         );
                                     })
                                 ) : (
-                                    <div className="p-4 sm:p-5 rounded-2xl border border-slate-100 bg-slate-50/70 flex items-center gap-4">
-                                        <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-gradient-to-tr from-sky-500 to-amber-500 p-0.5 shadow-md shrink-0 flex items-center justify-center">
-                                            <div className="w-full h-full rounded-[14px] bg-slate-900 text-white flex items-center justify-center font-black text-2xl">
-                                                M
-                                            </div>
+                                    <div className="flex items-center gap-3.5 p-4 rounded-2xl bg-[var(--bg)] border border-[var(--border)]">
+                                        <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-[#1E3A8A] to-[#FD731C] text-white grid place-items-center font-black text-xl shrink-0">
+                                            M
                                         </div>
                                         <div>
-                                            <h4 className="font-bold text-slate-900 text-base">মনোলগ এডু বিশেষজ্ঞ ফ্যাকাল্টি</h4>
-                                            <p className="text-xs text-slate-500 font-medium mt-0.5">অভিজ্ঞ একাডেমিক ও ভর্তি মেন্টরবৃন্দ</p>
+                                            <h3 className="font-bold text-sm text-[var(--text-primary)]">মনোলগ এডু বিশেষজ্ঞ ফ্যাকাল্টি</h3>
+                                            <p className="text-xs text-[var(--text-muted)]">অভিজ্ঞ একাডেমিক ও ভর্তি মেন্টরবৃন্দ</p>
                                         </div>
                                     </div>
                                 )}
                             </div>
-                        </div>
+                        </section>
                     </div>
 
-                    {/* Right: Sticky Enrollment Card */}
-                    <div className="order-1 lg:order-2 lg:col-span-4 -mt-8 sm:-mt-10 lg:-mt-48 xl:-mt-52 relative z-20">
-                        <div className="sticky top-24 bg-white rounded-2xl border border-slate-200/90 shadow-2xl overflow-hidden space-y-6 p-5 sm:p-6 ring-1 ring-black/5">
-                            {/* Course Image */}
-                            <div className="aspect-video bg-slate-900 rounded-xl overflow-hidden -mx-2 -mt-2">
-                                {(course.thumbnail || (course as any).thumbnail_url) ? (
-                                    <img 
-                                        src={getImageUrl(course.thumbnail || (course as any).thumbnail_url)} 
-                                        alt={course.title} 
-                                        className="w-full h-full object-cover" 
-                                        onError={(e) => {
-                                            (e.currentTarget as HTMLElement).style.display = 'none';
-                                            const fallback = e.currentTarget.parentElement?.querySelector('.course-fallback-img') as HTMLElement;
-                                            if (fallback) fallback.style.display = 'flex';
-                                        }}
-                                    />
-                                ) : null}
-                                <div className={`course-fallback-img w-full h-full ${(course.thumbnail || (course as any).thumbnail_url) ? 'hidden' : 'flex'} items-center justify-center text-white bg-slate-900`}>
-                                    <BookOpen className="w-12 h-12 text-sky-400 opacity-60" />
-                                </div>
-                            </div>
-
-                            {/* Admission Count & Class Start Badges (Sky Blue & Amber/Yellow Theme) */}
-                            <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
-                                {/* Admission Count Badge (Sky Blue) */}
-                                <div className="bg-sky-50/80 border border-sky-200/90 rounded-2xl p-3 sm:p-3.5 flex items-center gap-3 shadow-2xs">
-                                    <div className="w-10 h-10 flex items-center justify-center shrink-0 text-sky-600">
-                                        <svg viewBox="0 0 48 48" className="w-9 h-9" fill="currentColor">
-                                            {/* Graduation cap */}
-                                            <path d="M24 6L6 15l18 9 14-7V30h3V16.5L42 15 24 6z" />
-                                            {/* Center student bust */}
-                                            <circle cx="24" cy="27" r="3.5" />
-                                            <path d="M19 36c0-2.8 2.2-5 5-5s5 2.2 5 5v1H19v-1z" />
-                                            {/* Left student bust */}
-                                            <circle cx="15" cy="29" r="2.8" />
-                                            <path d="M11 37c0-2.2 1.8-4 4-4 1.2 0 2.3.5 3 1.4-.4.8-.6 1.8-.6 2.6H11v0z" />
-                                            {/* Right student bust */}
-                                            <circle cx="33" cy="29" r="2.8" />
-                                            <path d="M37 37c0-2.2-1.8-4-4-4-1.2 0-2.3.5-3 1.4.4.8.6 1.8.6 2.6H37v0z" />
-                                        </svg>
-                                    </div>
-                                    <div className="min-w-0">
-                                        <span className="text-xs sm:text-sm font-bold text-slate-700 block truncate">
-                                            ভর্তি সংখ্যা
-                                        </span>
-                                        <span className="text-2xl sm:text-3xl font-black text-sky-600 leading-tight block">
-                                            {totalEnrolled}
-                                        </span>
-                                    </div>
-                                </div>
-
-                                {/* Class Start Badge (Amber / Yellow) */}
-                                <div className="bg-amber-50/80 border border-amber-200/90 rounded-2xl p-3 sm:p-3.5 flex items-center gap-3 shadow-2xs">
-                                    <div className="w-10 h-10 flex items-center justify-center shrink-0 text-amber-500">
-                                        <svg viewBox="0 0 48 48" className="w-9 h-9" fill="currentColor">
-                                            {/* Calendar body */}
-                                            <rect x="7" y="11" width="34" height="28" rx="5" fill="none" stroke="currentColor" strokeWidth="3" />
-                                            <path d="M7 19h34" stroke="currentColor" strokeWidth="3" />
-                                            {/* Rings */}
-                                            <circle cx="15" cy="8" r="2" />
-                                            <circle cx="24" cy="8" r="2" />
-                                            <circle cx="33" cy="8" r="2" />
-                                            {/* Dots */}
-                                            <circle cx="14" cy="24" r="1.5" />
-                                            <circle cx="20" cy="24" r="1.5" />
-                                            <circle cx="14" cy="29" r="1.5" />
-                                            <circle cx="20" cy="29" r="1.5" />
-                                            {/* Clock badge */}
-                                            <circle cx="32" cy="31" r="7" fill="currentColor" />
-                                            <circle cx="32" cy="31" r="5" fill="#FEF3C7" />
-                                            <path d="M32 28v3.5l2.5 1.5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-                                        </svg>
-                                    </div>
-                                    <div className="min-w-0">
-                                        <span className="text-xs sm:text-sm font-bold text-slate-700 block truncate">
-                                            ক্লাস শুরু
-                                        </span>
-                                        <span className="text-base sm:text-lg font-black text-amber-600 truncate block leading-tight">
-                                            {course.class_starts_at || 'Nov 09, 2026'}
-                                        </span>
-                                    </div>
-                                </div>
-                            </div>
-
-                            {/* Coupon & Live Countdown Timer (Sky Blue & Amber Theme) */}
-                            {isTimerActive && (
-                                <div className="border-[1.5px] border-dashed border-sky-400 bg-white rounded-2xl p-3 sm:p-4 space-y-3">
-                                    {/* Top Row: Coupon code, discount label, and Apply button */}
-                                    <div className="flex items-center justify-between gap-2">
-                                        <div className="bg-white border border-sky-300 rounded-xl px-3 sm:px-4 py-1.5 font-mono font-black text-sky-600 text-xs sm:text-sm tracking-wide shadow-2xs truncate max-w-[130px] sm:max-w-[160px]">
-                                            {promoCoupon}
+                    {/* RIGHT COLUMN: True Floating Collapsible Sticky Enrollment Card */}
+                    <aside className="order-1 lg:order-2 lg:sticky lg:top-24 w-full max-w-[540px] mx-auto lg:max-w-none">
+                        <div className="rounded-[24px] bg-[var(--surface)] border border-[var(--border)] shadow-xl overflow-hidden">
+                            {collapsed ? (
+                                <div className="p-4 space-y-2.5">
+                                    <div className="flex items-center justify-between">
+                                        <div className="flex items-center gap-2">
+                                            <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                                            <strong className="font-en-num text-xl text-[var(--brand-blue)] dark:text-blue-300">
+                                                {effectivePrice === 0 ? 'ফ্রি' : formatBDT(effectivePrice)}
+                                            </strong>
                                         </div>
-                                        <span className="text-sm sm:text-base font-black text-amber-600 whitespace-nowrap">
-                                            {discountText}
+                                        <button
+                                            type="button"
+                                            onClick={() => setCollapsed(false)}
+                                            className="w-8 h-8 rounded-lg border border-[var(--border-strong)] grid place-items-center cursor-pointer"
+                                        >
+                                            <ChevronDown className="w-4 h-4" />
+                                        </button>
+                                    </div>
+                                    {isEnrolled ? (
+                                        <Link
+                                            to={firstLessonId ? `/learning/${course.id}/lessons/${firstLessonId}` : '/student/my-courses'}
+                                            className="w-full h-10 rounded-full bg-emerald-600 text-white text-sm font-bold inline-flex items-center justify-center"
+                                        >
+                                            ক্লাস শুরু করুন →
+                                        </Link>
+                                    ) : effectivePrice === 0 ? (
+                                        <button
+                                            type="button"
+                                            onClick={handleFreeEnroll}
+                                            disabled={enrollingFree}
+                                            className="w-full h-10 rounded-full bg-[var(--brand-blue)] text-white text-sm font-bold cursor-pointer"
+                                        >
+                                            {enrollingFree ? 'এনরোল হচ্ছে...' : 'ফ্রিতে এনরোল করো →'}
+                                        </button>
+                                    ) : (
+                                        <Link
+                                            to={checkoutDest}
+                                            className="w-full h-10 rounded-full bg-[var(--brand-blue)] text-white text-sm font-bold inline-flex items-center justify-center"
+                                        >
+                                            এখনই এনরোল করো →
+                                        </Link>
+                                    )}
+                                </div>
+                            ) : (
+                                <>
+                                    {/* Clean Status Topbar ABOVE Unobstructed 16:9 Thumbnail */}
+                                    <div className="flex items-center justify-between px-4 py-2.5 bg-[var(--bg)] border-b border-[var(--border)]">
+                                        <span className="inline-flex items-center gap-2 text-xs font-bold text-emerald-600 dark:text-emerald-400">
+                                            <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                                            {isEnrolled ? 'আপনি এনরোল্ড' : 'ভর্তি চলছে'}
                                         </span>
                                         <button
                                             type="button"
-                                            onClick={handleApplyCoupon}
-                                            className="bg-amber-500 hover:bg-amber-600 text-white px-3.5 sm:px-5 py-2 rounded-xl text-xs sm:text-sm font-black shadow-xs transition cursor-pointer whitespace-nowrap"
+                                            onClick={() => setCollapsed(true)}
+                                            title="ছোট করো"
+                                            className="hidden lg:grid w-7 h-7 rounded-lg border border-[var(--border-strong)] bg-[var(--surface)] place-items-center cursor-pointer"
                                         >
-                                            {copiedCoupon ? 'প্রয়োগ হয়েছে!' : 'প্রয়োগ করো'}
+                                            <Minus className="w-3.5 h-3.5" />
                                         </button>
                                     </div>
 
-                                    {/* Bottom Row: 4 Countdown Pills */}
-                                    <div className="grid grid-cols-4 gap-2 text-center">
-                                        <div className="bg-white rounded-xl shadow-2xs py-2 px-1 border border-sky-100 flex flex-col items-center justify-center">
-                                            <span className="text-base sm:text-lg font-black text-sky-600 leading-tight">{timeLeft.days}</span>
-                                            <span className="text-[10px] sm:text-[11px] font-bold text-amber-600">দিন</span>
-                                        </div>
-                                        <div className="bg-white rounded-xl shadow-2xs py-2 px-1 border border-sky-100 flex flex-col items-center justify-center">
-                                            <span className="text-base sm:text-lg font-black text-sky-600 leading-tight">{timeLeft.hours}</span>
-                                            <span className="text-[10px] sm:text-[11px] font-bold text-amber-600">ঘণ্টা</span>
-                                        </div>
-                                        <div className="bg-white rounded-xl shadow-2xs py-2 px-1 border border-sky-100 flex flex-col items-center justify-center">
-                                            <span className="text-base sm:text-lg font-black text-sky-600 leading-tight">{timeLeft.minutes}</span>
-                                            <span className="text-[10px] sm:text-[11px] font-bold text-amber-600">মিনিট</span>
-                                        </div>
-                                        <div className="bg-white rounded-xl shadow-2xs py-2 px-1 border border-sky-100 flex flex-col items-center justify-center">
-                                            <span className="text-base sm:text-lg font-black text-sky-600 leading-tight">{timeLeft.seconds}</span>
-                                            <span className="text-[10px] sm:text-[11px] font-bold text-amber-600">সেকেন্ড</span>
+                                    {/* Unobstructed 16:9 Thumbnail */}
+                                    <div className="aspect-video w-full overflow-hidden bg-[var(--bg-subtle)] border-b border-[var(--border)]">
+                                        {thumbUrl ? (
+                                            <img
+                                                src={thumbUrl}
+                                                alt={course.title}
+                                                className="w-full h-full object-cover"
+                                                onError={(e) => {
+                                                    (e.currentTarget as HTMLElement).style.display = 'none';
+                                                    const fallback = e.currentTarget.parentElement?.querySelector('.course-fallback-img') as HTMLElement;
+                                                    if (fallback) fallback.style.display = 'flex';
+                                                }}
+                                            />
+                                        ) : null}
+                                        <div className={`course-fallback-img w-full h-full ${thumbUrl ? 'hidden' : 'flex'} items-center justify-center bg-gradient-to-br from-[#0F172A] via-[#1E3A8A] to-[#EA580C] text-white p-4 text-center`}>
+                                            <BookOpen className="w-12 h-12 text-white/75" />
                                         </div>
                                     </div>
-                                </div>
-                            )}
 
-                            {/* Centered Price Section (Sky Blue) */}
-                            <div className="text-center py-1 flex items-baseline justify-center gap-3">
-                                {course.price === 0 ? (
-                                    <span className="text-3xl sm:text-4xl font-black text-emerald-600">Free</span>
-                                ) : (
-                                    <>
-                                        <span className="text-3xl sm:text-4xl font-black text-sky-600 tracking-tight">
-                                            {formatBDT(effectivePrice)}
-                                        </span>
-                                        {hasDiscount && (
-                                            <span className="text-xl sm:text-2xl font-bold text-slate-400 line-through">
-                                                {formatBDT(course.price)}
-                                            </span>
-                                        )}
-                                    </>
-                                )}
-                            </div>
-
-                            {/* Action CTA (Sky Blue & Amber Theme) */}
-                            <div className="space-y-2.5">
-                                {isEnrolled ? (
-                                    <Link
-                                        to={firstLessonId ? `/learning/${course.id}/lessons/${firstLessonId}` : '/student/my-courses'}
-                                        className="w-full py-4 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white font-black text-lg flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/25 transition-all"
-                                    >
-                                        <PlayCircle className="w-5 h-5" />
-                                        <span>ক্লাস শুরু করুন</span>
-                                    </Link>
-                                ) : course.price === 0 ? (
-                                    <button
-                                        onClick={handleFreeEnroll}
-                                        disabled={enrollingFree}
-                                        className="w-full py-4 rounded-2xl bg-gradient-to-r from-sky-500 via-sky-600 to-sky-700 hover:from-sky-600 hover:to-sky-800 text-white font-black text-lg flex items-center justify-center gap-2 shadow-lg shadow-sky-500/25 transition-all disabled:opacity-50 cursor-pointer"
-                                    >
-                                        <Sparkles className="w-5 h-5" />
-                                        <span>{enrollingFree ? 'এনরোল হচ্ছে...' : 'ফ্রিতে ক্লাস শুরু করুন'}</span>
-                                    </button>
-                                ) : (
-                                    <Link
-                                        to={`/checkout/${course.slug}${promoCoupon ? `?coupon=${promoCoupon}` : ''}`}
-                                        className="w-full py-4 rounded-2xl bg-gradient-to-r from-sky-500 via-sky-600 to-sky-700 hover:from-sky-600 hover:to-sky-800 text-white font-black text-lg flex items-center justify-center gap-2 shadow-lg shadow-sky-500/25 hover:shadow-xl hover:shadow-sky-500/35 transition-all"
-                                    >
-                                        <span>কোর্সটি কিনুন</span>
-                                    </Link>
-                                )}
-
-                                {/* Secondary: 'কোর্সটি কীভাবে কিনবেন' button */}
-                                <button
-                                    type="button"
-                                    onClick={() => setShowHowToBuyModal(true)}
-                                    className="w-full py-3.5 px-4 rounded-2xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 hover:text-sky-600 font-bold text-base flex items-center justify-center gap-2.5 shadow-2xs transition group cursor-pointer"
-                                >
-                                    <PlayCircle className="w-5 h-5 text-slate-400 group-hover:text-sky-600 transition" />
-                                    <span>কোর্সটি কীভাবে কিনবেন</span>
-                                </button>
-
-                                {/* Custom Action Buttons (Outline, etc.) */}
-                                {course.action_buttons && course.action_buttons.length > 0 && (
-                                    <div className="space-y-2.5 pt-1">
-                                        {course.action_buttons.map((btn) => (
-                                            <a
-                                                key={btn.id}
-                                                href={btn.url}
-                                                target="_blank"
-                                                rel="noopener noreferrer"
-                                                className="w-full py-3.5 px-4 rounded-2xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 hover:text-sky-600 font-bold text-sm flex items-center justify-center gap-2 shadow-2xs transition group"
+                                    {/* Glowing Free Preview Button if a preview lesson exists */}
+                                    {firstPreviewLesson && (
+                                        <div className="px-4 pt-3">
+                                            <Link
+                                                to={`/learning/${course.id}/lessons/${firstPreviewLesson.id}`}
+                                                className="w-full h-11 rounded-full bg-gradient-to-r from-[#1E3A8A] via-[#2563EB] to-[#FD731C] text-white text-sm font-bold inline-flex items-center justify-center gap-2 shadow-[0_0_20px_-4px_rgba(253,115,28,0.65)] hover:scale-[1.015] transition-transform"
                                             >
-                                                {btn.type === 'file' ? (
-                                                    <FileText className="w-4 h-4 text-slate-400 group-hover:text-sky-600 transition" />
-                                                ) : (
-                                                    <ExternalLink className="w-4 h-4 text-slate-400 group-hover:text-sky-600 transition" />
-                                                )}
-                                                <span>{btn.label}</span>
-                                            </a>
-                                        ))}
-                                    </div>
-                                )}
-                            </div>
+                                                <span className="w-6 h-6 rounded-full bg-white/20 grid place-items-center">
+                                                    <Play className="w-3 h-3 fill-current ml-0.5" />
+                                                </span>
+                                                <span>ফ্রি প্রিভিউ ক্লাস দেখো</span>
+                                                <span className="px-2 py-0.5 rounded-full bg-white text-[#C2410C] text-[10px] font-extrabold">
+                                                    ফ্রি
+                                                </span>
+                                            </Link>
+                                        </div>
+                                    )}
 
-                            {/* Course Features Checklist */}
-                            <div className="space-y-3 pt-4 border-t border-slate-100 text-xs text-slate-600 font-medium">
-                                <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wider mb-2">এই কোর্সে যা যা থাকছে:</h4>
-                                {courseFeatures.map((feat, idx) => (
-                                    <div key={idx} className="flex items-start gap-2.5">
-                                        <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
-                                        <span className="leading-tight text-slate-700">{feat}</span>
+                                    <div className="p-4 space-y-3.5">
+                                        {/* Price Row */}
+                                        <div className="flex items-baseline justify-between gap-2">
+                                            <div className="flex items-baseline gap-2">
+                                                <span className="font-en-num text-3xl font-extrabold text-[var(--brand-blue)] dark:text-blue-300">
+                                                    {effectivePrice === 0 ? 'ফ্রি' : formatBDT(effectivePrice)}
+                                                </span>
+                                                {hasDiscount && (
+                                                    <span className="font-en-num text-sm line-through text-[var(--text-muted)]">
+                                                        {formatBDT(regularPrice)}
+                                                    </span>
+                                                )}
+                                            </div>
+                                            {saveAmount > 0 && (
+                                                <span className="px-2.5 py-0.5 rounded-full bg-[var(--success-soft)] text-emerald-600 dark:text-emerald-300 text-xs font-bold border border-[var(--success-border)] font-en-num">
+                                                    সাশ্রয় {formatBDT(saveAmount)}
+                                                </span>
+                                            )}
+                                        </div>
+
+                                        {/* Live Ticking Coupon Countdown Card */}
+                                        {isTimerActive && (
+                                            <div className="rounded-2xl p-3 border-[1.5px] border-dashed border-sky-400 bg-sky-50/70 dark:bg-blue-950/30 space-y-2.5">
+                                                <div className="flex items-center justify-between gap-2">
+                                                    <span className="px-2.5 py-1 rounded-full bg-[var(--surface)] border border-sky-300 text-sky-600 dark:text-sky-300 font-en-num text-xs font-extrabold truncate max-w-[130px]">
+                                                        {promoCoupon}
+                                                    </span>
+                                                    <span className="text-sm font-extrabold text-[var(--brand-orange)] whitespace-nowrap">
+                                                        {discountText}
+                                                    </span>
+                                                    <button
+                                                        type="button"
+                                                        onClick={handleApplyCoupon}
+                                                        className="px-3 py-1 rounded-full text-xs font-bold text-white bg-gradient-to-r from-[#FD731C] to-[#EA580C] cursor-pointer whitespace-nowrap"
+                                                    >
+                                                        {copiedCoupon ? '✓ প্রযুক্ত' : 'প্রয়োগ করো'}
+                                                    </button>
+                                                </div>
+                                                <div className="grid grid-cols-4 gap-1.5 text-center">
+                                                    {[
+                                                        { v: timeLeft.days, l: 'দিন' },
+                                                        { v: timeLeft.hours, l: 'ঘণ্টা' },
+                                                        { v: timeLeft.minutes, l: 'মিনিট' },
+                                                        { v: timeLeft.seconds, l: 'সেকেন্ড' },
+                                                    ].map((u) => (
+                                                        <div key={u.l} className="rounded-xl bg-[var(--surface)] border border-[var(--border)] py-1.5">
+                                                            <div className="font-en-num text-base font-extrabold text-sky-600 dark:text-sky-300 leading-none">
+                                                                {String(u.v).padStart(2, '0')}
+                                                            </div>
+                                                            <div className="text-[10px] font-bold text-[var(--brand-orange)] mt-0.5">{u.l}</div>
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                            </div>
+                                        )}
+
+                                        {/* Main Enroll CTA */}
+                                        {isEnrolled ? (
+                                            <Link
+                                                to={firstLessonId ? `/learning/${course.id}/lessons/${firstLessonId}` : '/student/my-courses'}
+                                                className="w-full h-12 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold inline-flex items-center justify-center gap-2 shadow-md transition-all"
+                                            >
+                                                <PlayCircle className="w-4 h-4" />
+                                                <span>ক্লাস শুরু করুন →</span>
+                                            </Link>
+                                        ) : effectivePrice === 0 ? (
+                                            <button
+                                                type="button"
+                                                onClick={handleFreeEnroll}
+                                                disabled={enrollingFree}
+                                                className="w-full h-12 rounded-full bg-[var(--brand-blue)] hover:bg-[var(--brand-blue-hover)] text-white text-sm font-bold shadow-glow-blue transition-all disabled:opacity-50 cursor-pointer"
+                                            >
+                                                {enrollingFree ? 'এনরোল হচ্ছে...' : 'ফ্রিতে ক্লাস শুরু করো →'}
+                                            </button>
+                                        ) : (
+                                            <Link
+                                                to={checkoutDest}
+                                                className="w-full h-12 rounded-full bg-[var(--brand-blue)] hover:bg-[var(--brand-blue-hover)] text-white text-sm font-bold inline-flex items-center justify-center shadow-glow-blue transition-all"
+                                            >
+                                                এখনই এনরোল করো →
+                                            </Link>
+                                        )}
+
+                                        {/* Secondary How to Buy Button */}
+                                        {effectivePrice > 0 && !isEnrolled && (
+                                            <button
+                                                type="button"
+                                                onClick={() => setShowHowToBuyModal(true)}
+                                                className="w-full h-10 rounded-xl bg-[var(--brand-blue-soft)] border border-[var(--brand-blue-border)] text-[var(--brand-blue)] dark:text-blue-300 text-xs font-bold inline-flex items-center justify-center gap-1.5 hover:brightness-95 cursor-pointer"
+                                            >
+                                                <HelpCircle className="w-4 h-4" />
+                                                <span>কোর্সটি কীভাবে কিনবো? →</span>
+                                            </button>
+                                        )}
+
+                                        {/* Custom Action Buttons (Preserved from live admin settings) */}
+                                        {course.action_buttons && course.action_buttons.length > 0 && (
+                                            <div className="space-y-2">
+                                                {course.action_buttons.map((btn) => (
+                                                    <a
+                                                        key={btn.id}
+                                                        href={btn.url}
+                                                        target="_blank"
+                                                        rel="noopener noreferrer"
+                                                        className="w-full h-10 rounded-xl border border-[var(--border)] bg-[var(--bg)] hover:border-[var(--brand-blue-border)] text-[var(--text-primary)] text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors"
+                                                    >
+                                                        {btn.type === 'file' ? (
+                                                            <FileText className="w-3.5 h-3.5 text-[var(--brand-blue)]" />
+                                                        ) : (
+                                                            <ExternalLink className="w-3.5 h-3.5 text-[var(--brand-blue)]" />
+                                                        )}
+                                                        <span>{btn.label}</span>
+                                                    </a>
+                                                ))}
+                                            </div>
+                                        )}
+
+                                        {/* Compact 2x2 Bento Grid */}
+                                        <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[var(--border)]">
+                                            {[
+                                                { icon: Video, title: 'Full HD ক্লাস', sub: 'লাইভ ও রেকর্ডেড', cls: 'bg-blue-50 text-blue-800 dark:bg-blue-950/40 dark:text-blue-300' },
+                                                { icon: FileText, title: 'PDF লেকচার শিট', sub: 'অধ্যায়ভিত্তিক নোট', cls: 'bg-orange-50 text-orange-600 dark:bg-orange-950/40 dark:text-orange-300' },
+                                                { icon: Sparkles, title: 'AI সাপোর্ট', sub: '২৪/৭ ডাউট সলভ', cls: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950/40 dark:text-emerald-300' },
+                                                { icon: MonitorSmartphone, title: 'সব ডিভাইসে', sub: 'ফোন ও ল্যাপটপ', cls: 'bg-indigo-50 text-indigo-600 dark:bg-indigo-950/40 dark:text-indigo-300' },
+                                            ].map((tile) => {
+                                                const Icon = tile.icon;
+                                                return (
+                                                    <div key={tile.title} className="flex items-center gap-2 p-2 rounded-xl bg-[var(--bg)] border border-[var(--border)]">
+                                                        <span className={`w-7 h-7 rounded-lg grid place-items-center shrink-0 ${tile.cls}`}>
+                                                            <Icon className="w-3.5 h-3.5" />
+                                                        </span>
+                                                        <div className="min-w-0">
+                                                            <div className="text-[11px] font-bold text-[var(--text-primary)] truncate">{tile.title}</div>
+                                                            <div className="text-[10px] text-[var(--text-muted)] truncate">{tile.sub}</div>
+                                                        </div>
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
                                     </div>
-                                ))}
-                            </div>
+                                </>
+                            )}
                         </div>
-                    </div>
+                    </aside>
                 </div>
             </div>
 
-            {/* How to Buy Modal */}
+            {/* How To Buy Modal */}
             {showHowToBuyModal && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in">
-                    <div className="bg-white rounded-3xl max-w-lg w-full overflow-hidden shadow-2xl border border-slate-100 space-y-4 p-6 relative">
+                <div
+                    className="fixed inset-0 z-[180] bg-slate-950/60 backdrop-blur-sm grid place-items-center p-4"
+                    onClick={() => setShowHowToBuyModal(false)}
+                >
+                    <div
+                        className="relative w-full max-w-[520px] rounded-3xl overflow-hidden bg-[var(--surface)] border border-[var(--border)] shadow-2xl animate-pop-in"
+                        onClick={(e) => e.stopPropagation()}
+                    >
                         <button
                             type="button"
                             onClick={() => setShowHowToBuyModal(false)}
-                            className="absolute top-4 right-4 p-2 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-full transition cursor-pointer"
+                            className="absolute right-4 top-4 w-8 h-8 rounded-full bg-white/20 text-white grid place-items-center cursor-pointer z-10"
                         >
-                            <X className="w-5 h-5" />
+                            <X className="w-4 h-4" />
                         </button>
-
-                        <div className="flex items-center gap-2.5">
-                            <div className="w-10 h-10 rounded-xl bg-sky-100 flex items-center justify-center text-sky-600 shrink-0">
-                                <PlayCircle className="w-6 h-6" />
-                            </div>
-                            <div>
-                                <h3 className="text-lg font-black text-slate-900">কোর্সটি কীভাবে কিনবেন?</h3>
-                                <p className="text-xs text-slate-500">সহজ ৪টি ধাপে কোর্সটিতে ভর্তি হোন</p>
-                            </div>
+                        <div className="p-6 bg-gradient-to-br from-[#1E3A8A] via-[#2563EB] to-[#FD731C] text-white">
+                            <h3 className="text-xl font-bold">কোর্সটি কীভাবে কিনবেন?</h3>
+                            <p className="text-sm opacity-90 mt-1">সহজ ৪টি ধাপে কোর্সটিতে ভর্তি হোন</p>
                         </div>
 
-                        {course.how_to_buy_url ? (
-                            <div className="aspect-video w-full rounded-2xl overflow-hidden bg-slate-900 shadow-inner">
-                                {course.how_to_buy_url.includes('youtube.com') || course.how_to_buy_url.includes('youtu.be') ? (
-                                    <iframe
-                                        src={
-                                            course.how_to_buy_url.includes('embed')
-                                                ? course.how_to_buy_url
-                                                : course.how_to_buy_url.replace('watch?v=', 'embed/').replace('youtu.be/', 'www.youtube.com/embed/')
-                                        }
-                                        title="How to buy course"
-                                        className="w-full h-full border-0"
-                                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                                        allowFullScreen
-                                    />
-                                ) : (
-                                    <video
-                                        src={course.how_to_buy_url}
-                                        controls
-                                        className="w-full h-full object-contain"
-                                    />
-                                )}
-                            </div>
-                        ) : (
-                            <div className="space-y-2.5 py-1">
-                                <div className="flex items-start gap-3 p-3 rounded-2xl bg-sky-50/70 border border-sky-100">
-                                    <span className="w-6 h-6 rounded-full bg-sky-600 text-white font-bold text-xs flex items-center justify-center shrink-0">1</span>
-                                    <p className="text-xs text-slate-700 font-medium">নিচে বা সাইডবারে <strong className="text-sky-700">"কোর্সটি কিনুন"</strong> বাটনে ক্লিক করে চেকআউট পেজে যান।</p>
+                        <div className="p-5 space-y-3">
+                            {course.how_to_buy_url ? (
+                                <div className="aspect-video w-full rounded-2xl overflow-hidden bg-slate-900 shadow-inner">
+                                    {course.how_to_buy_url.includes('youtube.com') || course.how_to_buy_url.includes('youtu.be') ? (
+                                        <iframe
+                                            src={
+                                                course.how_to_buy_url.includes('embed')
+                                                    ? course.how_to_buy_url
+                                                    : course.how_to_buy_url
+                                                          .replace('watch?v=', 'embed/')
+                                                          .replace('youtu.be/', 'www.youtube.com/embed/')
+                                            }
+                                            title="How to buy course"
+                                            className="w-full h-full border-0"
+                                            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                                            allowFullScreen
+                                        />
+                                    ) : (
+                                        <video src={course.how_to_buy_url} controls className="w-full h-full object-contain" />
+                                    )}
                                 </div>
-                                <div className="flex items-start gap-3 p-3 rounded-2xl bg-sky-50/70 border border-sky-100">
-                                    <span className="w-6 h-6 rounded-full bg-sky-600 text-white font-bold text-xs flex items-center justify-center shrink-0">2</span>
-                                    <p className="text-xs text-slate-700 font-medium">কুপন কোড <strong className="text-sky-700 font-mono">{promoCoupon}</strong> স্বয়ংক্রিয়ভাবে ডিসকাউন্ট প্রযোজ্য করবে।</p>
-                                </div>
-                                <div className="flex items-start gap-3 p-3 rounded-2xl bg-sky-50/70 border border-sky-100">
-                                    <span className="w-6 h-6 rounded-full bg-sky-600 text-white font-bold text-xs flex items-center justify-center shrink-0">3</span>
-                                    <p className="text-xs text-slate-700 font-medium">বিকাশ, নগদ, রকেট অথবা সুর্যপে এর মাধ্যমে পেমেন্ট সম্পন্ন করুন।</p>
-                                </div>
-                                <div className="flex items-start gap-3 p-3 rounded-2xl bg-sky-50/70 border border-sky-100">
-                                    <span className="w-6 h-6 rounded-full bg-sky-600 text-white font-bold text-xs flex items-center justify-center shrink-0">4</span>
-                                    <p className="text-xs text-slate-700 font-medium">পেমেন্ট নিশ্চিত হওয়ার সাথে সাথে আপনার ড্যাশবোর্ডে কোর্সটি চালু হয়ে যাবে।</p>
-                                </div>
-                            </div>
-                        )}
+                            ) : (
+                                [
+                                    'সাইডবারে “এখনই এনরোল করো” বাটনে ক্লিক করে চেকআউট পেজে যান।',
+                                    promoCoupon
+                                        ? `কুপন কোড ${promoCoupon} ব্যবহার করলে অতিরিক্ত ছাড় পাবেন।`
+                                        : 'কোনো সক্রিয় কুপন বা রেফারেল কোড থাকলে তা প্রয়োগ করুন।',
+                                    'বিকাশ, নগদ, রকেট অথবা সূর্যপে (shurjoPay) এর মাধ্যমে পেমেন্ট সম্পন্ন করুন।',
+                                    'পেমেন্ট নিশ্চিত হওয়ার সাথে সাথে আপনার ড্যাশবোর্ডে কোর্সটি চালু হয়ে যাবে।',
+                                ].map((st, idx) => (
+                                    <div key={st} className="flex gap-3 p-3 rounded-2xl bg-[var(--bg)] border border-[var(--border)] text-sm text-[var(--text-primary)]">
+                                        <span className="w-7 h-7 rounded-lg bg-[var(--brand-blue)] text-white font-en-num font-bold grid place-items-center shrink-0">
+                                            {idx + 1}
+                                        </span>
+                                        <span>{st}</span>
+                                    </div>
+                                ))
+                            )}
 
-                        <div className="pt-2">
                             <Link
-                                to={`/checkout/${course.slug}${promoCoupon ? `?coupon=${promoCoupon}` : ''}`}
+                                to={checkoutDest}
                                 onClick={() => setShowHowToBuyModal(false)}
-                                className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-sky-500 via-sky-600 to-sky-700 hover:from-sky-600 hover:to-sky-800 text-white font-black text-sm flex items-center justify-center gap-2 shadow-md transition"
+                                className="w-full h-11 rounded-full bg-[var(--brand-blue)] hover:bg-[var(--brand-blue-hover)] text-white font-bold text-sm mt-2 inline-flex items-center justify-center gap-1.5"
                             >
-                                <span>কোর্সটি কিনুন</span>
+                                <span>এখনই এনরোল করো</span>
                                 <ArrowRight className="w-4 h-4" />
                             </Link>
                         </div>

@@ -11,23 +11,204 @@
 @source '../**/*.tsx';
 
 @theme {
-    --font-sans: 'Poppins', 'Hind Siliguri', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-    --font-heading: 'Poppins', 'Hind Siliguri', sans-serif;
-    --color-primary-50: #f0f9ff;
-    --color-primary-100: #e0f2fe;
-    --color-primary-200: #bae6fd;
-    --color-primary-300: #7dd3fc;
-    --color-primary-400: #38bdf8;
-    --color-primary-500: #0ea5e9;
-    --color-primary-600: #0284c7;
-    --color-primary-700: #0369a1;
-    --color-primary-800: #075985;
-    --color-primary-900: #0c4a6e;
-    --color-primary-950: #082f49;
+    --font-sans: 'Hind Siliguri', 'Plus Jakarta Sans', 'Poppins', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    --font-heading: 'Hind Siliguri', 'Plus Jakarta Sans', 'Poppins', sans-serif;
+    --color-primary-50: #eef2ff;
+    --color-primary-100: #e0e7ff;
+    --color-primary-200: #c7d2fe;
+    --color-primary-300: #93c5fd;
+    --color-primary-400: #60a5fa;
+    --color-primary-500: #2563eb;
+    --color-primary-600: #1e3a8a;
+    --color-primary-700: #172e6e;
+    --color-primary-800: #1e3a8a;
+    --color-primary-900: #0f172a;
+    --color-primary-950: #070d1b;
+}
+
+/* ==========================================================
+   Monologue Edu 2.0 — Global Design Tokens & Motion
+   Light-First Aesthetic + 100% Consistent Full Dark Mode
+   ========================================================== */
+:root {
+    --brand-blue: #1E3A8A;
+    --brand-blue-hover: #172E6E;
+    --brand-blue-light: #2563EB;
+    --brand-blue-soft: #EEF2FF;
+    --brand-blue-border: #C7D2FE;
+
+    --brand-orange: #FD731C;
+    --brand-orange-hover: #E05E0B;
+    --brand-orange-soft: #FFF4EC;
+    --brand-orange-border: #FFD4B5;
+
+    --ai-violet: #7C3AED;
+    --ai-violet-soft: #F5F3FF;
+    --ai-violet-border: #DDD6FE;
+
+    --success: #10B981;
+    --success-soft: #ECFDF5;
+    --success-border: #A7F3D0;
+
+    --danger: #EF4444;
+    --danger-soft: #FEF2F2;
+    --danger-border: #FECACA;
+
+    --amber: #F59E0B;
+    --amber-soft: #FFFBEB;
+
+    --bg: #F6F8FC;
+    --bg-alt: #FFFFFF;
+    --bg-subtle: #EDF1F8;
+    --surface: #FFFFFF;
+    --surface-glass: rgba(255, 255, 255, 0.82);
+
+    --text-primary: #0F172A;
+    --text-secondary: #475569;
+    --text-muted: #64748B;
+
+    --border: #E2E8F0;
+    --border-strong: #CBD5E1;
+
+    --shadow-glow-blue: 0 8px 24px -6px rgba(29, 78, 216, 0.35);
+    --shadow-glow-orange: 0 8px 24px -6px rgba(249, 115, 22, 0.35);
+    --ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.dark {
+    --bg: #070D1B;
+    --bg-alt: #0B1325;
+    --bg-subtle: #111C34;
+    --surface: #0E172C;
+    --surface-glass: rgba(9, 15, 30, 0.82);
+
+    --text-primary: #F1F5F9;
+    --text-secondary: #B8C4D9;
+    --text-muted: #8B9BB8;
+
+    --border: #1E2E4E;
+    --border-strong: #2A3F66;
+
+    --brand-blue: #3B82F6;
+    --brand-blue-hover: #60A5FA;
+    --brand-blue-soft: rgba(59, 130, 246, 0.14);
+    --brand-blue-border: rgba(59, 130, 246, 0.32);
+
+    --brand-orange: #FB923C;
+    --brand-orange-hover: #F97316;
+    --brand-orange-soft: rgba(249, 115, 22, 0.14);
+    --brand-orange-border: rgba(249, 115, 22, 0.32);
+
+    --ai-violet: #A78BFA;
+    --ai-violet-soft: rgba(124, 58, 237, 0.16);
+    --ai-violet-border: rgba(167, 139, 250, 0.32);
+
+    --success-soft: rgba(16, 185, 129, 0.14);
+    --success-border: rgba(16, 185, 129, 0.32);
+
+    --danger-soft: rgba(239, 68, 68, 0.14);
+    --danger-border: rgba(239, 68, 68, 0.32);
+
+    --amber-soft: rgba(245, 158, 11, 0.14);
+
+    --shadow-glow-blue: 0 8px 26px -6px rgba(59, 130, 246, 0.4);
+    --shadow-glow-orange: 0 8px 26px -6px rgba(249, 115, 22, 0.35);
+}
+
+html {
+    scroll-behavior: smooth;
+    scroll-padding-top: 96px;
 }
 
 body, input, textarea, select, button {
-    font-family: 'Poppins', 'Hind Siliguri', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    font-family: 'Hind Siliguri', 'Plus Jakarta Sans', 'Poppins', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+}
+
+.font-en-num {
+    font-family: 'Plus Jakarta Sans', 'Hind Siliguri', sans-serif;
+    font-variant-numeric: tabular-nums;
+}
+
+.shadow-glow-blue {
+    box-shadow: var(--shadow-glow-blue);
+}
+
+.shadow-glow-orange {
+    box-shadow: var(--shadow-glow-orange);
+}
+
+.gradient-text {
+    background: linear-gradient(120deg, var(--brand-blue) 0%, #6366F1 50%, var(--brand-orange) 100%);
+    background-size: 200% auto;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    animation: gradientFlow 6s ease infinite;
+}
+
+@keyframes gradientFlow {
+    0% { background-position: 0% 50%; }
+    50% { background-position: 100% 50%; }
+    100% { background-position: 0% 50%; }
+}
+
+@keyframes auroraDriftA {
+    0% { transform: translate(0, 0) scale(1); }
+    100% { transform: translate(-42px, 30px) scale(1.12); }
+}
+
+@keyframes auroraDriftB {
+    0% { transform: translate(0, 0) scale(1); }
+    100% { transform: translate(38px, -26px) scale(1.14); }
+}
+
+.animate-aurora-a { animation: auroraDriftA 14s ease-in-out infinite alternate; }
+.animate-aurora-b { animation: auroraDriftB 17s ease-in-out infinite alternate; }
+
+@keyframes livePulse {
+    0% { transform: scale(0.75); opacity: 0.9; }
+    100% { transform: scale(2.1); opacity: 0; }
+}
+
+.pulse-ring::after {
+    content: '';
+    position: absolute;
+    inset: -3px;
+    border-radius: 9999px;
+    background: currentColor;
+    opacity: 0.4;
+    animation: livePulse 1.9s ease-out infinite;
+}
+
+@keyframes popIn {
+    from { opacity: 0; transform: translateY(14px) scale(0.97); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.animate-pop-in { animation: popIn 420ms var(--ease) both; }
+
+.footer-grid-pattern {
+    background-image: radial-gradient(rgba(148, 163, 184, 0.22) 1px, transparent 1px);
+    background-size: 26px 26px;
+}
+
+.dark .footer-grid-pattern {
+    background-image: radial-gradient(rgba(148, 163, 184, 0.1) 1px, transparent 1px);
+}
+
+.header-island {
+    background: var(--surface-glass);
+    backdrop-filter: blur(20px) saturate(160%);
+    -webkit-backdrop-filter: blur(20px) saturate(160%);
+    box-shadow:
+        0 12px 34px -16px rgba(15, 23, 42, 0.18),
+        inset 0 1px 0 rgba(255, 255, 255, 0.6);
+}
+
+.dark .header-island {
+    box-shadow:
+        0 16px 38px -16px rgba(0, 0, 0, 0.65),
+        inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 
 /* Custom Scrollbar */
