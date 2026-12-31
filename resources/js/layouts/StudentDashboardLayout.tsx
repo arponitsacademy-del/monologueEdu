@@ -29,7 +29,8 @@ import {
     KeyRound,
     User as UserIcon,
     Radio,
-    PlusCircle
+    PlusCircle,
+    TrendingUp
 } from 'lucide-react';
 
 export const StudentDashboardLayout: React.FC = () => {
@@ -177,6 +178,11 @@ export const StudentDashboardLayout: React.FC = () => {
             title: 'লিডারবোর্ড',
             path: '/student/leaderboard',
             icon: Trophy
+        },
+        {
+            title: 'প্রোগ্রেস ট্র্যাক',
+            path: '/student/progress',
+            icon: TrendingUp
         },
         {
             title: 'অর্ডারসমূহ',

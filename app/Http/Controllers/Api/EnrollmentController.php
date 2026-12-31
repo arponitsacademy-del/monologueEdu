@@ -266,4 +266,37 @@ class EnrollmentController extends Controller
             'progress_percentage' => $percentage,
         ]);
     }
+
+    /**
+     * Record incremental video lesson watch time in seconds for Student Progress Tracking.
+     */
+    public function recordWatchTime(Request $request, Lesson $lesson): JsonResponse
+    {
+        LessonProgress::ensureTrackingSchema();
+        $user = $request->user();
+
+        if (! $user->isAdmin() && ! $user->isTeacher() && ! $user->isEnrolledIn($lesson->course_id) && ! $lesson->is_preview) {
+            abort(403, 'এই ক্লাসের প্রোগ্রেস রেকর্ড করার অনুমতি নেই।');
+        }
+
+        $validated = $request->validate([
+            'seconds' => ['required', 'integer', 'min:1', 'max:300'],
+        ]);
+
+        $progress = LessonProgress::firstOrNew([
+            'user_id' => $user->id,
+            'lesson_id' => $lesson->id,
+        ]);
+
+        $progress->course_id = $lesson->course_id;
+        $progress->watch_seconds = (int) ($progress->watch_seconds ?? 0) + (int) $validated['seconds'];
+        $progress->last_accessed_at = now();
+        $progress->save();
+
+        return response()->json([
+            'lesson_id' => $lesson->id,
+            'watch_seconds' => $progress->watch_seconds,
+            'watch_minutes' => round($progress->watch_seconds / 60, 1),
+        ]);
+    }
 }

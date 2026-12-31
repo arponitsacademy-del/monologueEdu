@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Course;
 use App\Models\Enrollment;
 use App\Models\LiveClass;
+use App\Models\LiveClassAttendance;
 use App\Models\LiveClassComment;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
@@ -240,6 +241,23 @@ class LiveClassController extends Controller
             ], 403);
         }
 
+        // Record student attendance automatically upon entering the live class room
+        try {
+            LiveClassAttendance::ensureTableExists();
+            $attendance = LiveClassAttendance::firstOrNew([
+                'user_id' => $user->id,
+                'live_class_id' => $liveClass->id,
+            ]);
+            $attendance->course_id = $course->id;
+            if (! $attendance->joined_at) {
+                $attendance->joined_at = now();
+            }
+            $attendance->last_seen_at = now();
+            $attendance->save();
+        } catch (\Throwable $e) {
+            // Non-blocking attendance tracking
+        }
+
         $liveClass->load([
             'course:id,title,slug,thumbnail',
             'creator:id,name,email',
@@ -249,6 +267,47 @@ class LiveClassController extends Controller
         return response()->json([
             'live_class' => $liveClass,
             'is_enrolled' => true,
+        ]);
+    }
+
+    /**
+     * STUDENT: Record incremental watch time in a live class room
+     */
+    public function recordWatchTime(Request $request, LiveClass $liveClass): JsonResponse
+    {
+        LiveClassAttendance::ensureTableExists();
+        $user = $request->user();
+        $course = $liveClass->course;
+
+        $isEnrolled = Enrollment::where('user_id', $user->id)
+            ->where('course_id', $course->id)
+            ->where('status', Enrollment::STATUS_ACTIVE)
+            ->exists();
+
+        if (! $isEnrolled && ! $user->isAdmin() && ! $course->isAssignedTeacher($user->id)) {
+            abort(403, 'অনুমতি নেই।');
+        }
+
+        $validated = $request->validate([
+            'seconds' => ['required', 'integer', 'min:1', 'max:300'],
+        ]);
+
+        $attendance = LiveClassAttendance::firstOrNew([
+            'user_id' => $user->id,
+            'live_class_id' => $liveClass->id,
+        ]);
+        $attendance->course_id = $course->id;
+        if (! $attendance->joined_at) {
+            $attendance->joined_at = now();
+        }
+        $attendance->watch_seconds = (int) ($attendance->watch_seconds ?? 0) + (int) $validated['seconds'];
+        $attendance->last_seen_at = now();
+        $attendance->save();
+
+        return response()->json([
+            'live_class_id' => $liveClass->id,
+            'watch_seconds' => $attendance->watch_seconds,
+            'watch_minutes' => round($attendance->watch_seconds / 60, 1),
         ]);
     }
 

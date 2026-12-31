@@ -95,6 +95,21 @@ export const StudentLiveClassRoomPage: React.FC = () => {
         return () => clearInterval(interval);
     }, [id]);
 
+    // Record live class watch time every 30 seconds while tab is active
+    useEffect(() => {
+        if (!liveClass?.id || user?.role === 'admin' || user?.role === 'teacher') return;
+
+        const interval = setInterval(() => {
+            if (!document.hidden) {
+                apiClient
+                    .post(`/student/live-classes/${liveClass.id}/watch-time`, { seconds: 30 })
+                    .catch(() => {});
+            }
+        }, 30000);
+
+        return () => clearInterval(interval);
+    }, [liveClass?.id, user?.role]);
+
     const fetchLiveClass = async () => {
         try {
             setLoading(true);

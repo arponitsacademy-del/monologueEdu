@@ -55,6 +55,21 @@ export const LessonPlayerPage: React.FC = () => {
         fetchComments();
     }, [courseId, lessonId]);
 
+    // Record watch time every 30 seconds while tab is active
+    useEffect(() => {
+        if (!lesson?.id || isAdminPreview) return;
+
+        const interval = setInterval(() => {
+            if (!document.hidden) {
+                apiClient
+                    .post(`/learning/lessons/${lesson.id}/watch-time`, { seconds: 30 })
+                    .catch(() => {});
+            }
+        }, 30000);
+
+        return () => clearInterval(interval);
+    }, [lesson?.id, isAdminPreview]);
+
     const fetchLessonData = async () => {
         setLoading(true);
         try {

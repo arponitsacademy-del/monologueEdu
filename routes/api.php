@@ -20,6 +20,7 @@ use App\Http\Controllers\Api\OtpController;
 use App\Http\Controllers\Api\PublicCourseController;
 use App\Http\Controllers\Api\SmsMarketingController;
 use App\Http\Controllers\Api\SmsSettingsController;
+use App\Http\Controllers\Api\StudentProgressController;
 use App\Http\Controllers\Api\WebsiteSettingsController;
 use App\Http\Controllers\Api\NexPilotAdminController;
 use App\Http\Controllers\Api\NexPilotStudentController;
@@ -117,8 +118,10 @@ Route::middleware('auth:sanctum')->group(function () {
     // Enrollments & Learning
     Route::post('courses/{course}/enroll-free', [EnrollmentController::class, 'enrollFree']);
     Route::get('student/my-courses', [EnrollmentController::class, 'myCourses']);
+    Route::get('student/progress', [StudentProgressController::class, 'index']);
     Route::get('learning/{course}/lessons/{lesson}', [EnrollmentController::class, 'getLesson']);
     Route::post('learning/lessons/{lesson}/progress', [EnrollmentController::class, 'toggleProgress']);
+    Route::post('learning/lessons/{lesson}/watch-time', [EnrollmentController::class, 'recordWatchTime']);
 
     // Lesson Discussion & Comments
     Route::get('learning/lessons/{lesson}/comments', [LessonCommentController::class, 'index']);
@@ -163,6 +166,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::prefix('student/live-classes')->group(function () {
         Route::get('/', [LiveClassController::class, 'studentLiveClasses']);
         Route::get('{liveClass}', [LiveClassController::class, 'studentShow']);
+        Route::post('{liveClass}/watch-time', [LiveClassController::class, 'recordWatchTime']);
         Route::get('{liveClass}/comments', [LiveClassController::class, 'getComments']);
         Route::post('{liveClass}/comments', [LiveClassController::class, 'storeComment']);
     });
