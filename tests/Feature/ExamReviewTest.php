@@ -230,4 +230,171 @@ class ExamReviewTest extends TestCase
         $this->assertSame(['2'], $qMap->get($singleQ->id)['student_answer']);
         $this->assertSame(['1', '2'], $qMap->get($multiQ->id)['student_answer']);
     }
+
+    public function test_leaderboard_lists_live_exams_taken_during_live_time_and_supports_exam_wise_rankings(): void
+    {
+        $admin = User::factory()->create(['role' => User::ROLE_ADMIN, 'phone' => '01700000003']);
+        $student1 = User::factory()->create(['name' => 'Student One', 'role' => User::ROLE_STUDENT, 'phone' => '01731111111']);
+        $student2 = User::factory()->create(['name' => 'Student Two', 'role' => User::ROLE_STUDENT, 'phone' => '01732222222']);
+        $studentOther = User::factory()->create(['name' => 'Other Course Student', 'role' => User::ROLE_STUDENT, 'phone' => '01733333333']);
+
+        $courseA = Course::create([
+            'instructor_id' => $admin->id,
+            'title' => 'Course A Live',
+            'slug' => 'course-a-live',
+            'price' => 0,
+            'status' => Course::STATUS_PUBLISHED,
+        ]);
+        $courseB = Course::create([
+            'instructor_id' => $admin->id,
+            'title' => 'Course B Live',
+            'slug' => 'course-b-live',
+            'price' => 0,
+            'status' => Course::STATUS_PUBLISHED,
+        ]);
+
+        Enrollment::create(['user_id' => $student1->id, 'course_id' => $courseA->id, 'status' => Enrollment::STATUS_ACTIVE]);
+        Enrollment::create(['user_id' => $student2->id, 'course_id' => $courseA->id, 'status' => Enrollment::STATUS_ACTIVE]);
+        Enrollment::create(['user_id' => $studentOther->id, 'course_id' => $courseB->id, 'status' => Enrollment::STATUS_ACTIVE]);
+
+        $makeExam = function (Course $course, string $title, string $type, $start, $end) use ($admin) {
+            $exam = Exam::create([
+                'created_by' => $admin->id,
+                'course_id' => $course->id,
+                'title' => $title,
+                'slug' => \Illuminate\Support\Str::slug($title) . '-' . rand(1000, 9999),
+                'exam_type' => $type,
+                'duration_minutes' => 20,
+                'start_time' => $start,
+                'end_time' => $end,
+                'status' => Exam::STATUS_PUBLISHED,
+            ]);
+            $exam->courses()->sync([$course->id]);
+
+            $q1 = ExamQuestion::create([
+                'exam_id' => $exam->id,
+                'question_text' => 'Q1',
+                'question_type' => ExamQuestion::TYPE_SINGLE_CHOICE,
+                'marks' => 5,
+                'order' => 1,
+                'options' => [['id' => '1', 'text' => 'A'], ['id' => '2', 'text' => 'B']],
+                'correct_answers' => ['1'],
+            ]);
+            $q2 = ExamQuestion::create([
+                'exam_id' => $exam->id,
+                'question_text' => 'Q2',
+                'question_type' => ExamQuestion::TYPE_SINGLE_CHOICE,
+                'marks' => 5,
+                'order' => 2,
+                'options' => [['id' => '1', 'text' => 'A'], ['id' => '2', 'text' => 'B']],
+                'correct_answers' => ['1'],
+            ]);
+            $exam->recalculateTotalMarks();
+
+            return [$exam->fresh(), $q1, $q2];
+        };
+
+        [$live1, $l1q1, $l1q2] = $makeExam($courseA, 'Physics Live Exam 1', Exam::TYPE_LIVE, now()->subMinutes(10), now()->addMinutes(30));
+        [$live2, $l2q1, $l2q2] = $makeExam($courseA, 'Physics Live Exam 2', Exam::TYPE_LIVE, now()->subMinutes(5), now()->addMinutes(30));
+        [$expiredOnlyPractice, $epq1, $epq2] = $makeExam($courseA, 'Expired Practice Only Live Exam', Exam::TYPE_LIVE, now()->subHours(3), now()->subHour());
+        [$practiceExam, $pq1, $pq2] = $makeExam($courseA, 'Normal Practice Exam', Exam::TYPE_PRACTICE, null, null);
+        [$otherCourseLive, $oq1, $oq2] = $makeExam($courseB, 'Chemistry Live Exam B', Exam::TYPE_LIVE, now()->subMinutes(10), now()->addMinutes(30));
+
+        // Student 1: Live 1 -> 10/10, Live 2 -> 5/10, Practice -> 10/10
+        Sanctum::actingAs($student1);
+        $this->getJson("/api/student/exams/{$live1->id}/start")->assertOk();
+        $this->postJson("/api/student/exams/{$live1->id}/submit", [
+            'answers' => [
+                ['question_id' => $l1q1->id, 'student_answer' => ['1']],
+                ['question_id' => $l1q2->id, 'student_answer' => ['1']],
+            ],
+        ])->assertOk();
+
+        $this->getJson("/api/student/exams/{$live2->id}/start")->assertOk();
+        $this->postJson("/api/student/exams/{$live2->id}/submit", [
+            'answers' => [
+                ['question_id' => $l2q1->id, 'student_answer' => ['1']],
+                ['question_id' => $l2q2->id, 'student_answer' => ['2']],
+            ],
+        ])->assertOk();
+
+        $this->getJson("/api/student/exams/{$practiceExam->id}/start")->assertOk();
+        $this->postJson("/api/student/exams/{$practiceExam->id}/submit", [
+            'answers' => [
+                ['question_id' => $pq1->id, 'student_answer' => ['1']],
+                ['question_id' => $pq2->id, 'student_answer' => ['1']],
+            ],
+        ])->assertOk();
+
+        // Student 2: Live 1 -> 5/10, Live 2 -> 10/10, Expired Live (taken in practice mode) -> 10/10
+        Sanctum::actingAs($student2);
+        $this->getJson("/api/student/exams/{$live1->id}/start")->assertOk();
+        $this->postJson("/api/student/exams/{$live1->id}/submit", [
+            'answers' => [
+                ['question_id' => $l1q1->id, 'student_answer' => ['1']],
+                ['question_id' => $l1q2->id, 'student_answer' => ['2']],
+            ],
+        ])->assertOk();
+
+        $this->getJson("/api/student/exams/{$live2->id}/start")->assertOk();
+        $this->postJson("/api/student/exams/{$live2->id}/submit", [
+            'answers' => [
+                ['question_id' => $l2q1->id, 'student_answer' => ['1']],
+                ['question_id' => $l2q2->id, 'student_answer' => ['1']],
+            ],
+        ])->assertOk();
+
+        $this->getJson("/api/student/exams/{$expiredOnlyPractice->id}/start")->assertOk();
+        $this->postJson("/api/student/exams/{$expiredOnlyPractice->id}/submit", [
+            'answers' => [
+                ['question_id' => $epq1->id, 'student_answer' => ['1']],
+                ['question_id' => $epq2->id, 'student_answer' => ['1']],
+            ],
+        ])->assertOk();
+
+        // Other course student takes Course B live exam
+        Sanctum::actingAs($studentOther);
+        $this->getJson("/api/student/exams/{$otherCourseLive->id}/start")->assertOk();
+        $this->postJson("/api/student/exams/{$otherCourseLive->id}/submit", [
+            'answers' => [
+                ['question_id' => $oq1->id, 'student_answer' => ['1']],
+                ['question_id' => $oq2->id, 'student_answer' => ['1']],
+            ],
+        ])->assertOk();
+
+        // Verify Student 1's Leaderboard lists ONLY Live Exam 1 & Live Exam 2 (NOT practice, NOT expired-practice-only, NOT Course B)
+        Sanctum::actingAs($student1);
+        $overallRes = $this->getJson('/api/student/leaderboard?course_id=all&period=all')->assertOk();
+        $listedLiveExams = collect($overallRes->json('live_exams'));
+        $listedIds = $listedLiveExams->pluck('id')->all();
+
+        $this->assertContains($live1->id, $listedIds);
+        $this->assertContains($live2->id, $listedIds);
+        $this->assertNotContains($practiceExam->id, $listedIds);
+        $this->assertNotContains($expiredOnlyPractice->id, $listedIds);
+        $this->assertNotContains($otherCourseLive->id, $listedIds);
+
+        // Verify Live Exam 1 exam-wise leaderboard: Student 1 (#1 with 10), Student 2 (#2 with 5)
+        $lbExam1 = $this->getJson("/api/student/leaderboard?course_id=all&exam_id={$live1->id}")->assertOk();
+        $lbExam1->assertJsonPath('selected_exam.title', 'Physics Live Exam 1')
+            ->assertJsonPath('total_participants', 2)
+            ->assertJsonPath('leaderboard.0.user_id', $student1->id)
+            ->assertJsonPath('leaderboard.0.total_points', 10)
+            ->assertJsonPath('leaderboard.1.user_id', $student2->id)
+            ->assertJsonPath('leaderboard.1.total_points', 5);
+
+        // Verify Live Exam 2 exam-wise leaderboard: Student 2 (#1 with 10), Student 1 (#2 with 5)
+        $lbExam2 = $this->getJson("/api/student/leaderboard?course_id=all&exam_id={$live2->id}")->assertOk();
+        $lbExam2->assertJsonPath('selected_exam.title', 'Physics Live Exam 2')
+            ->assertJsonPath('total_participants', 2)
+            ->assertJsonPath('leaderboard.0.user_id', $student2->id)
+            ->assertJsonPath('leaderboard.0.total_points', 10)
+            ->assertJsonPath('leaderboard.1.user_id', $student1->id)
+            ->assertJsonPath('leaderboard.1.total_points', 5);
+
+        // Verify Student 1 cannot view Course B's live exam leaderboard directly
+        $lbOther = $this->getJson("/api/student/leaderboard?course_id=all&exam_id={$otherCourseLive->id}")->assertOk();
+        $lbOther->assertJsonPath('total_participants', 0)
+            ->assertJsonPath('selected_exam', null);
+    }
 }

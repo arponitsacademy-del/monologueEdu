@@ -688,49 +688,158 @@ class ExamSubmissionController extends Controller
                 ->get();
         }
 
-        // 2. Determine selected course
+        // 2. Determine selected course (default to 'all' across enrolled courses when omitted)
         $enrolledIds = collect($enrolledCourses)->pluck('id')->map(fn ($id) => (int) $id)->filter()->values()->all();
-        $selectedCourseId = $request->input('course_id');
-        if ($selectedCourseId !== 'all') {
-            if ($selectedCourseId) {
-                $selectedCourseId = (int) $selectedCourseId;
-            } else {
-                // Default to the first enrolled course if available
-                $selectedCourseId = $enrolledCourses->first() ? $enrolledCourses->first()['id'] ?? $enrolledCourses->first()->id : 'all';
-            }
+        $selectedCourseId = $request->input('course_id', 'all');
+        if ($selectedCourseId !== 'all' && $selectedCourseId !== null && $selectedCourseId !== '') {
+            $selectedCourseId = (int) $selectedCourseId;
+        } else {
+            $selectedCourseId = 'all';
         }
 
-        // 3. Find published LIVE exams for this course or all enrolled courses
+        // 3. Find published LIVE exams accessible for this course or all enrolled courses
         // Practice exams never appear on the leaderboard; expired live exams remain here only for
         // historical attempts taken while the exam was still live (attempt_type = 'live').
         ExamActivityLog::ensureAntiCheatingSchema();
-        if ($selectedCourseId && $selectedCourseId !== 'all') {
+        ExamQuestion::ensureMeritSchema();
+
+        $candidateExamsQuery = Exam::where('status', Exam::STATUS_PUBLISHED)
+            ->where('exam_type', Exam::TYPE_LIVE)
+            ->with(['course:id,title,slug', 'courses:id,title,slug']);
+
+        if ($selectedCourseId !== 'all') {
             if ($user->role === User::ROLE_STUDENT && ! in_array((int) $selectedCourseId, $enrolledIds, true)) {
-                $examIds = collect();
+                $candidateExams = collect();
             } else {
-                $examIds = Exam::where(function ($q) use ($selectedCourseId) {
+                $candidateExams = $candidateExamsQuery
+                    ->where(function ($q) use ($selectedCourseId) {
                         $q->where('course_id', $selectedCourseId)
-                          ->orWhereHas('courses', fn($cq) => $cq->where('courses.id', $selectedCourseId));
+                          ->orWhereHas('courses', fn ($cq) => $cq->where('courses.id', $selectedCourseId));
                     })
-                    ->where('status', Exam::STATUS_PUBLISHED)
-                    ->where('exam_type', Exam::TYPE_LIVE)
-                    ->pluck('id');
+                    ->orderByDesc('start_time')
+                    ->orderByDesc('id')
+                    ->get();
             }
         } else {
-            $examIds = empty($enrolledIds)
-                ? collect()
-                : Exam::where(function ($q) use ($enrolledIds) {
-                        $q->whereIn('course_id', $enrolledIds)
-                          ->orWhereHas('courses', fn($cq) => $cq->whereIn('courses.id', $enrolledIds));
-                    })
-                    ->where('status', Exam::STATUS_PUBLISHED)
-                    ->where('exam_type', Exam::TYPE_LIVE)
-                    ->pluck('id');
+            $candidateExams = $candidateExamsQuery
+                ->where(function ($q) use ($enrolledIds, $user) {
+                    if ($user->role !== User::ROLE_STUDENT) {
+                        if (! empty($enrolledIds)) {
+                            $q->whereIn('course_id', $enrolledIds)
+                              ->orWhereHas('courses', fn ($cq) => $cq->whereIn('courses.id', $enrolledIds))
+                              ->orWhere(function ($openQ) {
+                                  $openQ->whereNull('course_id')->whereDoesntHave('courses');
+                              });
+                        }
+                        return;
+                    }
+
+                    // Students: open live exams + live exams in actively enrolled courses
+                    $q->where(function ($openQ) {
+                        $openQ->whereNull('course_id')->whereDoesntHave('courses');
+                    });
+
+                    if (! empty($enrolledIds)) {
+                        $q->orWhereIn('course_id', $enrolledIds)
+                          ->orWhereHas('courses', fn ($cq) => $cq->whereIn('courses.id', $enrolledIds));
+                    }
+                })
+                ->orderByDesc('start_time')
+                ->orderByDesc('id')
+                ->get();
+        }
+
+        $candidateExamIds = $candidateExams->pluck('id')->all();
+
+        // Build per-exam live submission stats (strictly attempt_type = 'live', non-disqualified, 1 first attempt per user per exam)
+        $liveExamFirstSubIds = empty($candidateExamIds)
+            ? collect()
+            : ExamSubmission::whereIn('exam_id', $candidateExamIds)
+                ->where('attempt_type', ExamSubmission::ATTEMPT_LIVE)
+                ->whereIn('status', [ExamSubmission::STATUS_SUBMITTED, ExamSubmission::STATUS_EVALUATED])
+                ->where(function ($q) {
+                    $q->whereNull('verification_status')
+                      ->orWhere('verification_status', '!=', ExamSubmission::VERIFICATION_DISQUALIFIED);
+                })
+                ->selectRaw('MIN(id) as id')
+                ->groupBy('exam_id', 'user_id')
+                ->pluck('id');
+
+        $allLiveAttemptSubs = $liveExamFirstSubIds->isEmpty()
+            ? collect()
+            : ExamSubmission::whereIn('id', $liveExamFirstSubIds)
+                ->orderByDesc('obtained_marks')
+                ->orderByDesc('total_correct')
+                ->orderByDesc('advanced_correct_count')
+                ->orderByRaw('COALESCE(completion_time_seconds, 2147483647) ASC')
+                ->orderBy('submitted_at', 'asc')
+                ->orderBy('id', 'asc')
+                ->get(['id', 'exam_id', 'user_id', 'obtained_marks', 'total_marks', 'submitted_at']);
+
+        $subsByExam = $allLiveAttemptSubs->groupBy('exam_id');
+
+        // Only surface live exams that have at least 1 live-time submission on the leaderboard
+        $liveExamsList = $candidateExams
+            ->filter(fn (Exam $exam) => $subsByExam->has($exam->id) && $subsByExam->get($exam->id)->isNotEmpty())
+            ->map(function (Exam $exam) use ($subsByExam, $user, $enrolledIds) {
+                $examSubs = $subsByExam->get($exam->id)->values();
+                $userSubIndex = $examSubs->search(fn ($s) => (int) $s->user_id === (int) $user->id);
+                $userSub = $userSubIndex !== false ? $examSubs->get($userSubIndex) : null;
+
+                // Pick visible enrolled course label if student
+                $primaryCourse = $exam->course;
+                if ($user->role === User::ROLE_STUDENT && ! empty($enrolledIds)) {
+                    $matchedCourse = $exam->courses->first(fn ($c) => in_array((int) $c->id, $enrolledIds, true));
+                    if ($matchedCourse) {
+                        $primaryCourse = $matchedCourse;
+                    } elseif ($primaryCourse && ! in_array((int) $primaryCourse->id, $enrolledIds, true)) {
+                        $primaryCourse = null;
+                    }
+                } elseif (! $primaryCourse) {
+                    $primaryCourse = $exam->courses->first();
+                }
+
+                return [
+                    'id' => $exam->id,
+                    'title' => $exam->title,
+                    'course_id' => $primaryCourse?->id,
+                    'course_title' => $primaryCourse?->title,
+                    'total_marks' => (float) $exam->total_marks,
+                    'duration_minutes' => (int) $exam->duration_minutes,
+                    'start_time' => $exam->start_time ? $exam->start_time->toISOString() : null,
+                    'end_time' => $exam->end_time ? $exam->end_time->toISOString() : null,
+                    'is_live_active' => $exam->isLiveActive(),
+                    'is_live_expired' => $exam->isLiveExpired(),
+                    'participants_count' => $examSubs->count(),
+                    'user_participated_live' => $userSub !== null,
+                    'user_rank' => $userSub !== null ? ($userSubIndex + 1) : null,
+                    'user_marks' => $userSub !== null ? (float) $userSub->obtained_marks : null,
+                ];
+            })
+            ->values();
+
+        // Optional specific live exam filter (?exam_id=123 or 'all')
+        $rawExamId = $request->input('exam_id');
+        $selectedExamId = ($rawExamId && $rawExamId !== 'all') ? (int) $rawExamId : null;
+        $selectedExam = null;
+
+        if ($selectedExamId !== null) {
+            $matchedExam = $liveExamsList->firstWhere('id', $selectedExamId);
+            if ($matchedExam) {
+                $selectedExam = $matchedExam;
+                $targetExamIds = collect([$selectedExamId]);
+            } else {
+                // Requested exam is either not a live exam with live attempts or not accessible to this student
+                $targetExamIds = collect();
+            }
+        } else {
+            $targetExamIds = $liveExamsList->pluck('id');
         }
 
         // 4. Time period filter ('week' | 'month' | 'all') — strictly only live attempts!
-        $period = $request->input('period', 'week'); // default to 'week' like in the design!
-        $submissionsQuery = ExamSubmission::whereIn('exam_id', $examIds)
+        // When viewing a specific live exam's leaderboard, show all live-time takers of that exam regardless of period.
+        $period = $request->input('period', 'week');
+        $submissionsQuery = ExamSubmission::whereIn('exam_id', $targetExamIds)
             ->where('attempt_type', ExamSubmission::ATTEMPT_LIVE)
             ->whereIn('status', [ExamSubmission::STATUS_SUBMITTED, ExamSubmission::STATUS_EVALUATED])
             ->where(function ($q) {
@@ -738,15 +847,16 @@ class ExamSubmissionController extends Controller
                   ->orWhere('verification_status', '!=', ExamSubmission::VERIFICATION_DISQUALIFIED);
             });
 
-        if ($period === 'week') {
-            $submissionsQuery->where('submitted_at', '>=', now()->startOfWeek());
-        } elseif ($period === 'month') {
-            $submissionsQuery->where('submitted_at', '>=', now()->startOfMonth());
+        if ($selectedExamId === null) {
+            if ($period === 'week') {
+                $submissionsQuery->where('submitted_at', '>=', now()->startOfWeek());
+            } elseif ($period === 'month') {
+                $submissionsQuery->where('submitted_at', '>=', now()->startOfMonth());
+            }
         }
 
         // 5. Aggregate student points with 4-step Merit Ranking Policy tie-breakers
         // Count at most one (first) submission per (exam_id, user_id) so practice retakes cannot inflate leaderboard points
-        ExamQuestion::ensureMeritSchema();
         $firstSubmissionIds = (clone $submissionsQuery)
             ->selectRaw('MIN(id) as id')
             ->groupBy('exam_id', 'user_id')
@@ -814,6 +924,9 @@ class ExamSubmissionController extends Controller
         return response()->json([
             'enrolled_courses' => $enrolledCourses,
             'selected_course_id' => $selectedCourseId,
+            'live_exams' => $liveExamsList,
+            'selected_exam_id' => $selectedExamId,
+            'selected_exam' => $selectedExam,
             'period' => $period,
             'total_participants' => count($leaderboard),
             'leaderboard' => $leaderboard,

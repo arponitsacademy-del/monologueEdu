@@ -16,7 +16,9 @@ import {
     CheckCircle2,
     Clock,
     UserCheck,
-    FileText
+    FileText,
+    Users,
+    Radio
 } from 'lucide-react';
 
 interface EnrolledCourse {
@@ -26,11 +28,30 @@ interface EnrolledCourse {
     thumbnail?: string | null;
 }
 
+interface LiveExamSummary {
+    id: number;
+    title: string;
+    course_id?: number | null;
+    course_title?: string | null;
+    total_marks: number;
+    duration_minutes: number;
+    start_time?: string | null;
+    end_time?: string | null;
+    is_live_active: boolean;
+    is_live_expired: boolean;
+    participants_count: number;
+    user_participated_live: boolean;
+    user_rank: number | null;
+    user_marks: number | null;
+}
+
 interface LeaderboardItem {
     rank: number;
     user_id: number;
     name: string;
     total_points: number;
+    total_correct?: number;
+    total_completion_seconds?: number;
     exams_count: number;
     is_current_user: boolean;
 }
@@ -40,6 +61,7 @@ interface CurrentUserRanking {
     user_id: number;
     name: string;
     total_points: number;
+    total_correct?: number;
     exams_count: number;
     is_current_user: boolean;
 }
@@ -68,38 +90,65 @@ export const StudentLeaderboardPage: React.FC = () => {
     const { user } = useAuth();
     const [searchParams, setSearchParams] = useSearchParams();
 
-    // Filters: course_id ('all' | number) and period ('week' | 'month' | 'all')
+    const initialExamParam = searchParams.get('exam_id');
+    const initialExamId: string | number = initialExamParam && !Number.isNaN(Number(initialExamParam))
+        ? Number(initialExamParam)
+        : 'all';
+
+    // Filters: course_id ('all' | number), exam_id ('all' | number), and period ('week' | 'month' | 'all')
     const [selectedCourseId, setSelectedCourseId] = useState<string | number>('all');
-    const [selectedPeriod, setSelectedPeriod] = useState<'week' | 'month' | 'all'>('week');
+    const [selectedExamId, setSelectedExamId] = useState<string | number>(initialExamId);
+    const [selectedPeriod, setSelectedPeriod] = useState<'week' | 'month' | 'all'>('all');
 
     const [enrolledCourses, setEnrolledCourses] = useState<EnrolledCourse[]>([]);
+    const [liveExams, setLiveExams] = useState<LiveExamSummary[]>([]);
+    const [selectedExam, setSelectedExam] = useState<LiveExamSummary | null>(null);
     const [leaderboard, setLeaderboard] = useState<LeaderboardItem[]>([]);
     const [currentUser, setCurrentUser] = useState<CurrentUserRanking | null>(null);
     const [loading, setLoading] = useState(true);
     const [errorMsg, setErrorMsg] = useState('');
 
     useEffect(() => {
-        fetchLeaderboard(selectedCourseId, selectedPeriod);
-    }, [selectedCourseId, selectedPeriod]);
+        fetchLeaderboard(selectedCourseId, selectedExamId, selectedPeriod);
+    }, [selectedCourseId, selectedExamId, selectedPeriod]);
 
-    const fetchLeaderboard = async (courseId: string | number, period: 'week' | 'month' | 'all') => {
+    const handleSelectCourse = (courseId: string | number) => {
+        setSelectedCourseId(courseId);
+        setSelectedExamId('all');
+        setSearchParams({});
+    };
+
+    const handleSelectExam = (examId: string | number) => {
+        setSelectedExamId(examId);
+        if (examId === 'all') {
+            setSearchParams({});
+        } else {
+            setSearchParams({ exam_id: String(examId) });
+        }
+    };
+
+    const fetchLeaderboard = async (
+        courseId: string | number,
+        examId: string | number,
+        period: 'week' | 'month' | 'all'
+    ) => {
         setLoading(true);
         setErrorMsg('');
         try {
-            const params: any = { period };
-            if (courseId && courseId !== 'all') {
-                params.course_id = courseId;
+            const params: any = {
+                period,
+                course_id: courseId || 'all',
+            };
+            if (examId && examId !== 'all') {
+                params.exam_id = examId;
             }
 
             const { data } = await apiClient.get('/student/leaderboard', { params });
             setEnrolledCourses(data.enrolled_courses || []);
+            setLiveExams(data.live_exams || []);
+            setSelectedExam(data.selected_exam || null);
             setLeaderboard(data.leaderboard || []);
             setCurrentUser(data.current_user || null);
-
-            // If selected course was not set or changed
-            if (data.selected_course_id && selectedCourseId === 'all' && courseId !== 'all') {
-                setSelectedCourseId(data.selected_course_id);
-            }
         } catch (err: any) {
             console.error('Failed to load leaderboard', err);
             setErrorMsg('লিডারবোর্ড তথ্য লোড করা যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন।');
@@ -129,42 +178,52 @@ export const StudentLeaderboardPage: React.FC = () => {
                         </p>
                     </div>
 
-                    {/* Time Filter Pills (এই সপ্তাহ, এই মাস, সব সময়) */}
-                    <div className="bg-slate-200/70 p-1.5 rounded-full inline-flex items-center text-xs font-bold self-start sm:self-auto shadow-2xs">
+                    {/* Time Filter Pills (Shown for overall leaderboard; per-exam always shows all live-time takers) */}
+                    {selectedExamId === 'all' ? (
+                        <div className="bg-slate-200/70 p-1.5 rounded-full inline-flex items-center text-xs font-bold self-start sm:self-auto shadow-2xs">
+                            <button
+                                type="button"
+                                onClick={() => setSelectedPeriod('week')}
+                                className={`px-4 py-1.5 rounded-full transition-all cursor-pointer ${
+                                    selectedPeriod === 'week'
+                                        ? 'bg-white text-slate-800 shadow-xs'
+                                        : 'text-slate-600 hover:text-slate-900'
+                                }`}
+                            >
+                                এই সপ্তাহ
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setSelectedPeriod('month')}
+                                className={`px-4 py-1.5 rounded-full transition-all cursor-pointer ${
+                                    selectedPeriod === 'month'
+                                        ? 'bg-white text-slate-800 shadow-xs'
+                                        : 'text-slate-600 hover:text-slate-900'
+                                }`}
+                            >
+                                এই মাস
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setSelectedPeriod('all')}
+                                className={`px-4 py-1.5 rounded-full transition-all cursor-pointer ${
+                                    selectedPeriod === 'all'
+                                        ? 'bg-white text-slate-800 shadow-xs'
+                                        : 'text-slate-600 hover:text-slate-900'
+                                }`}
+                            >
+                                সব সময়
+                            </button>
+                        </div>
+                    ) : (
                         <button
                             type="button"
-                            onClick={() => setSelectedPeriod('week')}
-                            className={`px-4 py-1.5 rounded-full transition-all cursor-pointer ${
-                                selectedPeriod === 'week'
-                                    ? 'bg-white text-slate-800 shadow-xs'
-                                    : 'text-slate-600 hover:text-slate-900'
-                            }`}
+                            onClick={() => handleSelectExam('all')}
+                            className="px-4 py-2 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition-colors self-start sm:self-auto cursor-pointer"
                         >
-                            এই সপ্তাহ
+                            ← সামগ্রিক লিডারবোর্ড দেখুন
                         </button>
-                        <button
-                            type="button"
-                            onClick={() => setSelectedPeriod('month')}
-                            className={`px-4 py-1.5 rounded-full transition-all cursor-pointer ${
-                                selectedPeriod === 'month'
-                                    ? 'bg-white text-slate-800 shadow-xs'
-                                    : 'text-slate-600 hover:text-slate-900'
-                            }`}
-                        >
-                            এই মাস
-                        </button>
-                        <button
-                            type="button"
-                            onClick={() => setSelectedPeriod('all')}
-                            className={`px-4 py-1.5 rounded-full transition-all cursor-pointer ${
-                                selectedPeriod === 'all'
-                                    ? 'bg-white text-slate-800 shadow-xs'
-                                    : 'text-slate-600 hover:text-slate-900'
-                            }`}
-                        >
-                            সব সময়
-                        </button>
-                    </div>
+                    )}
                 </div>
 
                 {/* Course Selection Tabs / Dropdown */}
@@ -178,7 +237,7 @@ export const StudentLeaderboardPage: React.FC = () => {
                         <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0 scrollbar-none flex-1">
                             <button
                                 type="button"
-                                onClick={() => setSelectedCourseId('all')}
+                                onClick={() => handleSelectCourse('all')}
                                 className={`px-3 py-1.5 rounded-xl text-xs font-bold shrink-0 transition-all cursor-pointer ${
                                     selectedCourseId === 'all'
                                         ? 'bg-gradient-to-r from-sky-600 to-indigo-600 text-white shadow-xs'
@@ -192,7 +251,7 @@ export const StudentLeaderboardPage: React.FC = () => {
                                 <button
                                     key={c.id}
                                     type="button"
-                                    onClick={() => setSelectedCourseId(c.id)}
+                                    onClick={() => handleSelectCourse(c.id)}
                                     className={`px-3 py-1.5 rounded-xl text-xs font-bold shrink-0 truncate max-w-[200px] transition-all cursor-pointer ${
                                         selectedCourseId === c.id
                                             ? 'bg-gradient-to-r from-sky-600 to-indigo-600 text-white shadow-xs'
@@ -203,6 +262,101 @@ export const StudentLeaderboardPage: React.FC = () => {
                                     {c.title}
                                 </button>
                             ))}
+                        </div>
+                    </div>
+                )}
+
+                {/* Live Exams Selector (Shows names of all live exams taken during live time) */}
+                {liveExams.length > 0 && (
+                    <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs space-y-3">
+                        <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 text-xs sm:text-sm font-extrabold text-slate-800">
+                                <Radio className="w-4 h-4 text-rose-500" />
+                                <span>লাইভ এক্সামভিত্তিক লিডারবোর্ড ({toBengaliNumber(liveExams.length)}টি লাইভ পরীক্ষা)</span>
+                            </div>
+                            <span className="text-[11px] text-slate-400 font-medium hidden sm:inline">
+                                পরীক্ষার নামে ক্লিক করে ঐ পরীক্ষার মেধাতালিকা দেখুন
+                            </span>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                            {/* Overall Combined Option */}
+                            <button
+                                type="button"
+                                onClick={() => handleSelectExam('all')}
+                                className={`p-3 rounded-xl border text-left transition-all cursor-pointer flex flex-col justify-between gap-1.5 ${
+                                    selectedExamId === 'all'
+                                        ? 'bg-gradient-to-br from-amber-50 to-orange-50 border-amber-400 ring-2 ring-amber-400/25 shadow-xs'
+                                        : 'bg-slate-50/70 border-slate-200 hover:border-slate-300 hover:bg-slate-50'
+                                }`}
+                            >
+                                <div className="flex items-center justify-between gap-2">
+                                    <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">
+                                        <Trophy className="w-3 h-3" />
+                                        সামগ্রিক
+                                    </span>
+                                    <span className="text-[11px] font-bold text-slate-500">
+                                        {toBengaliNumber(liveExams.length)}টি পরীক্ষা
+                                    </span>
+                                </div>
+                                <div className="font-extrabold text-xs sm:text-sm text-slate-900">
+                                    সকল লাইভ এক্সাম (মোট পয়েন্ট)
+                                </div>
+                                <div className="text-[11px] text-slate-500">
+                                    সব লাইভ পরীক্ষার সম্মিলিত লিডারবোর্ড
+                                </div>
+                            </button>
+
+                            {/* Individual Live Exam Cards */}
+                            {liveExams.map((exam) => {
+                                const isActive = Number(selectedExamId) === exam.id;
+                                return (
+                                    <button
+                                        key={exam.id}
+                                        type="button"
+                                        onClick={() => handleSelectExam(exam.id)}
+                                        className={`p-3 rounded-xl border text-left transition-all cursor-pointer flex flex-col justify-between gap-1.5 ${
+                                            isActive
+                                                ? 'bg-gradient-to-br from-sky-50 to-indigo-50 border-sky-500 ring-2 ring-sky-500/25 shadow-xs'
+                                                : 'bg-white border-slate-200 hover:border-sky-300 hover:bg-sky-50/30'
+                                        }`}
+                                    >
+                                        <div className="flex items-center justify-between gap-1.5">
+                                            {exam.is_live_active ? (
+                                                <span className="inline-flex items-center gap-1 text-[10px] font-black px-2 py-0.5 rounded-full bg-rose-500 text-white">
+                                                    <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
+                                                    লাইভ চলছে
+                                                </span>
+                                            ) : (
+                                                <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                                    <CheckCircle2 className="w-3 h-3" />
+                                                    লাইভ সম্পন্ন
+                                                </span>
+                                            )}
+
+                                            <span className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-500">
+                                                <Users className="w-3 h-3" />
+                                                {toBengaliNumber(exam.participants_count)} জন
+                                            </span>
+                                        </div>
+
+                                        <div className="font-extrabold text-xs sm:text-sm text-slate-900 line-clamp-1" title={exam.title}>
+                                            {exam.title}
+                                        </div>
+
+                                        <div className="flex items-center justify-between gap-2 text-[11px]">
+                                            <span className="text-slate-500 truncate">
+                                                {exam.course_title || 'লাইভ এক্সাম'} • পূর্ণমান {toBengaliNumber(exam.total_marks)}
+                                            </span>
+                                            {exam.user_participated_live && exam.user_rank !== null && (
+                                                <span className="px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-800 font-black text-[10px] shrink-0">
+                                                    #{toBengaliNumber(exam.user_rank)} ({toBengaliNumber(exam.user_marks)})
+                                                </span>
+                                            )}
+                                        </div>
+                                    </button>
+                                );
+                            })}
                         </div>
                     </div>
                 )}
@@ -248,6 +402,39 @@ export const StudentLeaderboardPage: React.FC = () => {
                 </div>
             ) : (
                 <>
+                    {/* Active Exam Banner when viewing a specific Live Exam leaderboard */}
+                    {selectedExam && (
+                        <div className="bg-gradient-to-r from-indigo-600 via-sky-600 to-cyan-600 text-white rounded-2xl p-4 sm:p-5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div className="space-y-1">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                    <span className="px-2.5 py-0.5 rounded-full bg-white/20 text-[10px] font-black uppercase tracking-wider">
+                                        লাইভ এক্সাম লিডারবোর্ড
+                                    </span>
+                                    {selectedExam.course_title && (
+                                        <span className="text-xs font-bold text-sky-100">
+                                            {selectedExam.course_title}
+                                        </span>
+                                    )}
+                                </div>
+                                <h2 className="text-base sm:text-lg font-black">{selectedExam.title}</h2>
+                                <p className="text-xs text-sky-100 font-medium">
+                                    পূর্ণমান: {toBengaliNumber(selectedExam.total_marks)} নম্বর • লাইভ সময়ে অংশগ্রহণকারী: {toBengaliNumber(selectedExam.participants_count)} জন
+                                </p>
+                            </div>
+                            {selectedExam.user_participated_live && selectedExam.user_rank !== null && (
+                                <div className="bg-white/15 border border-white/25 rounded-xl px-4 py-2 text-center shrink-0">
+                                    <div className="text-[10px] text-sky-100 font-bold">তোমার অবস্থান</div>
+                                    <div className="text-lg font-black">
+                                        #{toBengaliNumber(selectedExam.user_rank)}
+                                        <span className="text-xs font-bold text-sky-100 ml-1.5">
+                                            ({toBengaliNumber(selectedExam.user_marks)}/{toBengaliNumber(selectedExam.total_marks)})
+                                        </span>
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+                    )}
+
                     {/* PODIUM CARD (TOP 3) */}
                     <div className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-200/80 shadow-xs">
                         <div className="flex items-end justify-center gap-3 sm:gap-6 pt-6 pb-2">
@@ -276,7 +463,9 @@ export const StudentLeaderboardPage: React.FC = () => {
                                         {rank2.name}
                                     </h4>
                                     <p className="text-[11px] sm:text-xs font-bold text-amber-600 mt-0.5">
-                                        {toBengaliNumber(rank2.total_points)} পয়েন্ট
+                                        {selectedExam
+                                            ? `${toBengaliNumber(rank2.total_points)} / ${toBengaliNumber(selectedExam.total_marks)} নম্বর`
+                                            : `${toBengaliNumber(rank2.total_points)} পয়েন্ট`}
                                     </p>
 
                                     {/* Silver Pedestal */}
@@ -316,7 +505,9 @@ export const StudentLeaderboardPage: React.FC = () => {
                                         {rank1.name}
                                     </h4>
                                     <p className="text-xs sm:text-sm font-black text-amber-600 mt-0.5">
-                                        {toBengaliNumber(rank1.total_points)} পয়েন্ট
+                                        {selectedExam
+                                            ? `${toBengaliNumber(rank1.total_points)} / ${toBengaliNumber(selectedExam.total_marks)} নম্বর`
+                                            : `${toBengaliNumber(rank1.total_points)} পয়েন্ট`}
                                     </p>
 
                                     {/* Gold Pedestal */}
@@ -351,7 +542,9 @@ export const StudentLeaderboardPage: React.FC = () => {
                                         {rank3.name}
                                     </h4>
                                     <p className="text-[11px] sm:text-xs font-bold text-amber-600 mt-0.5">
-                                        {toBengaliNumber(rank3.total_points)} পয়েন্ট
+                                        {selectedExam
+                                            ? `${toBengaliNumber(rank3.total_points)} / ${toBengaliNumber(selectedExam.total_marks)} নম্বর`
+                                            : `${toBengaliNumber(rank3.total_points)} পয়েন্ট`}
                                     </p>
 
                                     {/* Bronze Pedestal */}
@@ -405,7 +598,9 @@ export const StudentLeaderboardPage: React.FC = () => {
                                                 )}
                                             </div>
                                             <p className="text-[11px] text-slate-400 mt-0.5">
-                                                {toBengaliNumber(item.exams_count)} টি পরীক্ষা সম্পন্ন
+                                                {selectedExam
+                                                    ? `সঠিক উত্তর: ${toBengaliNumber(item.total_correct ?? 0)}টি`
+                                                    : `${toBengaliNumber(item.exams_count)} টি লাইভ পরীক্ষা সম্পন্ন`}
                                             </p>
                                         </div>
                                     </div>
@@ -415,7 +610,9 @@ export const StudentLeaderboardPage: React.FC = () => {
                                         <span className="text-sm sm:text-base font-black text-amber-600">
                                             {toBengaliNumber(item.total_points)}
                                         </span>
-                                        <span className="text-[10px] font-bold text-slate-400 ml-1">পয়েন্ট</span>
+                                        <span className="text-[10px] font-bold text-slate-400 ml-1">
+                                            {selectedExam ? `/ ${toBengaliNumber(selectedExam.total_marks)} নম্বর` : 'পয়েন্ট'}
+                                        </span>
                                     </div>
                                 </div>
                             ))}
@@ -450,9 +647,13 @@ export const StudentLeaderboardPage: React.FC = () => {
                                     )}
                                 </div>
                                 <p className="text-[11px] text-emerald-200/80 truncate mt-0.5 font-medium">
-                                    {currentUser.total_points > 0
-                                        ? `${toBengaliNumber(currentUser.exams_count)}টি পরীক্ষা সম্পন্ন`
-                                        : 'পরীক্ষা দিয়ে পয়েন্ট জেতো'}
+                                    {selectedExam
+                                        ? currentUser.rank
+                                            ? `${selectedExam.title} • লাইভ ফলাফল`
+                                            : 'এই লাইভ পরীক্ষায় লাইভ সময়ে অংশগ্রহণ করনি'
+                                        : currentUser.total_points > 0
+                                            ? `${toBengaliNumber(currentUser.exams_count)}টি লাইভ পরীক্ষা সম্পন্ন`
+                                            : 'লাইভ পরীক্ষা দিয়ে পয়েন্ট জেতো'}
                                 </p>
                             </div>
                         </div>
@@ -462,7 +663,9 @@ export const StudentLeaderboardPage: React.FC = () => {
                             <span className="text-lg sm:text-2xl font-black text-emerald-300">
                                 {toBengaliNumber(currentUser.total_points)}
                             </span>
-                            <span className="text-[10px] font-bold text-emerald-200/70 ml-1">পয়েন্ট</span>
+                            <span className="text-[10px] font-bold text-emerald-200/70 ml-1">
+                                {selectedExam ? `/ ${toBengaliNumber(selectedExam.total_marks)} নম্বর` : 'পয়েন্ট'}
+                            </span>
                         </div>
                     </div>
                 </div>
