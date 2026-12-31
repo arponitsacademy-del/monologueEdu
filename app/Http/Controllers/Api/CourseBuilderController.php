@@ -457,6 +457,11 @@ class CourseBuilderController extends Controller
 
         $course->exams()->detach($exam->id);
 
+        if ((int) $exam->course_id === (int) $course->id) {
+            $nextCourseId = $exam->courses()->value('courses.id');
+            $exam->update(['course_id' => $nextCourseId ?: null]);
+        }
+
         return response()->json([
             'message' => 'কোর্স থেকে পরীক্ষাটি অপসারণ করা হয়েছে।',
         ]);

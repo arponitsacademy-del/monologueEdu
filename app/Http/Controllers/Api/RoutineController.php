@@ -28,14 +28,18 @@ class RoutineController extends Controller
 
         $user = $request->user();
 
-        // 1. Get enrolled courses of the student
+        // 1. Get active, non-expired enrolled courses of the student
         $enrolledCourseIds = Enrollment::where('user_id', $user->id)
             ->where('status', Enrollment::STATUS_ACTIVE)
+            ->where(function ($q) {
+                $q->whereNull('expires_at')
+                  ->orWhere('expires_at', '>', now());
+            })
             ->pluck('course_id')
             ->toArray();
 
-        // If admin or teacher or user has no enrolled courses yet, preview published courses
-        if (empty($enrolledCourseIds)) {
+        // Only admin or teacher gets preview of all published courses when they have no enrollments
+        if (empty($enrolledCourseIds) && ($user->isAdmin() || $user->isTeacher())) {
             $enrolledCourseIds = Course::where('status', Course::STATUS_PUBLISHED)->pluck('id')->toArray();
         }
 

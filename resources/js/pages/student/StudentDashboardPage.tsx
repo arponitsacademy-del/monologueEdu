@@ -45,7 +45,7 @@ export const StudentDashboardPage: React.FC = () => {
                 setCoursesData(coursesRes.value.data || []);
             }
             if (examsRes.status === 'fulfilled') {
-                setAvailableExams(examsRes.value.data?.exams || []);
+                setAvailableExams((examsRes.value.data?.exams || []).filter((e: any) => e.is_enrolled !== false));
             }
             if (liveRes.status === 'fulfilled') {
                 const list = liveRes.value.data?.live_classes || [];

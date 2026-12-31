@@ -385,7 +385,66 @@ class ExamSubmissionController extends Controller
     }
 
     /**
-     * Get all published exams available for the student
+     * Get active, non-expired enrolled course IDs for a user.
+     *
+     * @return array<int>
+     */
+    protected function getActiveEnrolledCourseIds(User $user): array
+    {
+        return Enrollment::where('user_id', $user->id)
+            ->where('status', Enrollment::STATUS_ACTIVE)
+            ->where(function ($q) {
+                $q->whereNull('expires_at')
+                  ->orWhere('expires_at', '>', now());
+            })
+            ->pluck('course_id')
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
+    }
+
+    /**
+     * Get all course IDs linked to an exam (via legacy course_id or course_exams pivot).
+     *
+     * @return array<int>
+     */
+    protected function getExamLinkedCourseIds(Exam $exam): array
+    {
+        $linkedCourseIds = $exam->relationLoaded('courses')
+            ? $exam->courses->pluck('id')->all()
+            : $exam->courses()->pluck('courses.id')->all();
+
+        if ($exam->course_id) {
+            $linkedCourseIds[] = (int) $exam->course_id;
+        }
+
+        return array_values(array_unique(array_map('intval', $linkedCourseIds)));
+    }
+
+    /**
+     * Determine whether a user is allowed to view/take an exam based on active course enrollment.
+     */
+    protected function userCanAccessExam(User $user, Exam $exam, ?array $activeEnrolledCourseIds = null): bool
+    {
+        if ($user->role !== User::ROLE_STUDENT) {
+            return true;
+        }
+
+        $linkedCourseIds = $this->getExamLinkedCourseIds($exam);
+
+        // Open exams not linked to any course remain accessible to all authenticated students
+        if (empty($linkedCourseIds)) {
+            return true;
+        }
+
+        $enrolledIds = $activeEnrolledCourseIds ?? $this->getActiveEnrolledCourseIds($user);
+
+        return ! empty(array_intersect($linkedCourseIds, $enrolledIds));
+    }
+
+    /**
+     * Get all published exams available for the student (strictly scoped to actively enrolled courses + open exams)
      */
     public function studentAvailableExams(Request $request): JsonResponse
     {
@@ -393,16 +452,31 @@ class ExamSubmissionController extends Controller
         ExamActivityLog::ensureAntiCheatingSchema();
         $user = $request->user();
 
-        // Enrolled courses of the student
-        $enrolledCourseIds = Enrollment::where('user_id', $user->id)->pluck('course_id')->toArray();
+        // Active, non-expired enrolled courses of the student
+        $enrolledCourseIds = $this->getActiveEnrolledCourseIds($user);
 
-        // Query all published exams
+        // Query published exams visible to this user
         $query = Exam::where('status', Exam::STATUS_PUBLISHED)
             ->with([
                 'courses:id,title,slug',
                 'course:id,title,slug',
             ])
             ->withCount('questions');
+
+        // Students must ONLY see exams belonging to their actively enrolled courses (plus open exams not tied to any course)
+        if ($user->role === User::ROLE_STUDENT) {
+            $query->where(function ($q) use ($enrolledCourseIds) {
+                $q->where(function ($openQ) {
+                    $openQ->whereNull('course_id')
+                          ->whereDoesntHave('courses');
+                });
+
+                if (! empty($enrolledCourseIds)) {
+                    $q->orWhereIn('course_id', $enrolledCourseIds)
+                      ->orWhereHas('courses', fn ($cq) => $cq->whereIn('courses.id', $enrolledCourseIds));
+                }
+            });
+        }
 
         if ($request->filled('search')) {
             $search = trim($request->search);
@@ -435,14 +509,24 @@ class ExamSubmissionController extends Controller
             ->keyBy('exam_id');
 
         $formatted = $exams->map(function ($exam) use ($enrolledCourseIds, $submissions, $attemptCounts, $inProgress, $user) {
-            $linkedCourseIds = $exam->courses->pluck('id')->toArray();
-            if ($exam->course_id && !in_array($exam->course_id, $linkedCourseIds)) {
-                $linkedCourseIds[] = $exam->course_id;
-            }
+            $linkedCourseIds = $this->getExamLinkedCourseIds($exam);
 
-            // An exam is accessible if it is open (not linked to any course) OR student is enrolled in at least one linked course OR user is admin/teacher
+            // An exam is accessible if it is open (not linked to any course) OR student is actively enrolled in at least one linked course OR user is admin/teacher
             $isOpenToAll = empty($linkedCourseIds);
             $isEnrolled = $isOpenToAll || !empty(array_intersect($linkedCourseIds, $enrolledCourseIds)) || ($user->role !== User::ROLE_STUDENT);
+
+            // For students viewing multi-course exams, only expose the courses they are actively enrolled in
+            $visibleCourses = $exam->courses;
+            $visiblePrimaryCourse = $exam->course;
+            if ($user->role === User::ROLE_STUDENT && ! $isOpenToAll) {
+                $visibleCourses = $exam->courses
+                    ->filter(fn ($c) => in_array((int) $c->id, $enrolledCourseIds, true))
+                    ->values();
+
+                if (! $visiblePrimaryCourse || ! in_array((int) $visiblePrimaryCourse->id, $enrolledCourseIds, true)) {
+                    $visiblePrimaryCourse = $visibleCourses->first();
+                }
+            }
 
             $submission = $submissions->get($exam->id);
             $activeSubmission = $inProgress->get($exam->id);
@@ -468,8 +552,8 @@ class ExamSubmissionController extends Controller
                 'start_time' => $exam->start_time ? $exam->start_time->toISOString() : null,
                 'end_time' => $exam->end_time ? $exam->end_time->toISOString() : null,
                 'status' => $exam->status,
-                'courses' => $exam->courses,
-                'course' => $exam->course,
+                'courses' => $visibleCourses,
+                'course' => $visiblePrimaryCourse,
                 'is_open_to_all' => $isOpenToAll,
                 'is_enrolled' => $isEnrolled,
                 'is_live' => $isLive,
@@ -491,7 +575,7 @@ class ExamSubmissionController extends Controller
                     'submitted_at' => $submission->submitted_at ? $submission->submitted_at->toISOString() : null,
                 ] : null,
             ];
-        });
+        })->values();
 
         return response()->json([
             'exams' => $formatted,
@@ -576,9 +660,13 @@ class ExamSubmissionController extends Controller
     {
         $user = $request->user();
 
-        // 1. Fetch all active enrolled courses of the student
+        // 1. Fetch all active, non-expired enrolled courses of the student
         $enrollments = Enrollment::where('user_id', $user->id)
             ->where('status', Enrollment::STATUS_ACTIVE)
+            ->where(function ($q) {
+                $q->whereNull('expires_at')
+                  ->orWhere('expires_at', '>', now());
+            })
             ->with(['course:id,title,slug,thumbnail'])
             ->get();
 
@@ -592,8 +680,8 @@ class ExamSubmissionController extends Controller
             ];
         })->filter()->values();
 
-        // If admin/teacher or user has no enrollments yet, provide published courses so they can preview
-        if ($enrolledCourses->isEmpty()) {
+        // Only admin/teacher gets published courses fallback for preview when they have no enrollments
+        if ($enrolledCourses->isEmpty() && $user->role !== User::ROLE_STUDENT) {
             $enrolledCourses = Course::where('status', Course::STATUS_PUBLISHED)
                 ->select('id', 'title', 'slug', 'thumbnail')
                 ->take(10)
@@ -601,6 +689,7 @@ class ExamSubmissionController extends Controller
         }
 
         // 2. Determine selected course
+        $enrolledIds = collect($enrolledCourses)->pluck('id')->map(fn ($id) => (int) $id)->filter()->values()->all();
         $selectedCourseId = $request->input('course_id');
         if ($selectedCourseId !== 'all') {
             if ($selectedCourseId) {
@@ -616,22 +705,27 @@ class ExamSubmissionController extends Controller
         // historical attempts taken while the exam was still live (attempt_type = 'live').
         ExamActivityLog::ensureAntiCheatingSchema();
         if ($selectedCourseId && $selectedCourseId !== 'all') {
-            $examIds = Exam::where(function ($q) use ($selectedCourseId) {
-                    $q->where('course_id', $selectedCourseId)
-                      ->orWhereHas('courses', fn($cq) => $cq->where('courses.id', $selectedCourseId));
-                })
-                ->where('status', Exam::STATUS_PUBLISHED)
-                ->where('exam_type', Exam::TYPE_LIVE)
-                ->pluck('id');
+            if ($user->role === User::ROLE_STUDENT && ! in_array((int) $selectedCourseId, $enrolledIds, true)) {
+                $examIds = collect();
+            } else {
+                $examIds = Exam::where(function ($q) use ($selectedCourseId) {
+                        $q->where('course_id', $selectedCourseId)
+                          ->orWhereHas('courses', fn($cq) => $cq->where('courses.id', $selectedCourseId));
+                    })
+                    ->where('status', Exam::STATUS_PUBLISHED)
+                    ->where('exam_type', Exam::TYPE_LIVE)
+                    ->pluck('id');
+            }
         } else {
-            $enrolledIds = collect($enrolledCourses)->pluck('id')->filter()->toArray();
-            $examIds = Exam::where(function ($q) use ($enrolledIds) {
-                    $q->whereIn('course_id', $enrolledIds)
-                      ->orWhereHas('courses', fn($cq) => $cq->whereIn('courses.id', $enrolledIds));
-                })
-                ->where('status', Exam::STATUS_PUBLISHED)
-                ->where('exam_type', Exam::TYPE_LIVE)
-                ->pluck('id');
+            $examIds = empty($enrolledIds)
+                ? collect()
+                : Exam::where(function ($q) use ($enrolledIds) {
+                        $q->whereIn('course_id', $enrolledIds)
+                          ->orWhereHas('courses', fn($cq) => $cq->whereIn('courses.id', $enrolledIds));
+                    })
+                    ->where('status', Exam::STATUS_PUBLISHED)
+                    ->where('exam_type', Exam::TYPE_LIVE)
+                    ->pluck('id');
         }
 
         // 4. Time period filter ('week' | 'month' | 'all') — strictly only live attempts!
@@ -809,20 +903,11 @@ class ExamSubmissionController extends Controller
 
         $user = $request->user();
 
-        // Check enrollment if exam is linked to courses
-        $linkedCourseIds = $exam->courses()->pluck('courses.id')->toArray();
-        if ($exam->course_id && !in_array($exam->course_id, $linkedCourseIds)) {
-            $linkedCourseIds[] = $exam->course_id;
-        }
-
-        if (!empty($linkedCourseIds)) {
-            $isEnrolled = Enrollment::whereIn('course_id', $linkedCourseIds)
-                ->where('user_id', $user->id)
-                ->exists();
-
-            if (!$isEnrolled && $user->role === User::ROLE_STUDENT) {
-                return response()->json(['message' => 'Please enroll in the course to take this exam.'], 403);
-            }
+        // Strictly verify active course enrollment if exam is linked to courses
+        if (! $this->userCanAccessExam($user, $exam)) {
+            return response()->json([
+                'message' => 'এই পরীক্ষায় অংশ নিতে হলে আপনাকে সংশ্লিষ্ট কোর্সে এনরোল থাকতে হবে।',
+            ], 403);
         }
 
         if ($exam->status !== Exam::STATUS_PUBLISHED) {
@@ -1096,6 +1181,12 @@ class ExamSubmissionController extends Controller
         ExamActivityLog::ensureAntiCheatingSchema();
         $user = $request->user();
 
+        if (! $this->userCanAccessExam($user, $exam)) {
+            return response()->json([
+                'message' => 'এই পরীক্ষায় অংশ নিতে হলে আপনাকে সংশ্লিষ্ট কোর্সে এনরোল থাকতে হবে।',
+            ], 403);
+        }
+
         $submission = ExamSubmission::where('exam_id', $exam->id)
             ->where('user_id', $user->id)
             ->where('status', ExamSubmission::STATUS_IN_PROGRESS)
@@ -1220,6 +1311,12 @@ class ExamSubmissionController extends Controller
         ExamActivityLog::ensureAntiCheatingSchema();
         $user = $request->user();
 
+        if (! $this->userCanAccessExam($user, $exam)) {
+            return response()->json([
+                'message' => 'এই পরীক্ষায় অংশ নিতে হলে আপনাকে সংশ্লিষ্ট কোর্সে এনরোল থাকতে হবে।',
+            ], 403);
+        }
+
         $validated = $request->validate([
             'event_type' => ['required', 'string', 'in:tab_switch,window_blur,copy_attempt,paste_attempt,context_menu,devtools_shortcut,fullscreen_exit'],
             'details' => ['nullable', 'array'],
@@ -1333,6 +1430,12 @@ class ExamSubmissionController extends Controller
             ExamQuestion::ensureMeritSchema();
             ExamActivityLog::ensureAntiCheatingSchema();
             $user = $request->user();
+
+            if (! $this->userCanAccessExam($user, $exam)) {
+                return response()->json([
+                    'message' => 'এই পরীক্ষায় অংশ নিতে হলে আপনাকে সংশ্লিষ্ট কোর্সে এনরোল থাকতে হবে।',
+                ], 403);
+            }
 
             $validated = $request->validate([
                 'submission_id' => ['nullable', 'integer'],

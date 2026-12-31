@@ -255,6 +255,9 @@ class ExamController extends Controller
 
         if (isset($validated['course_ids'])) {
             $exam->courses()->sync($validated['course_ids']);
+            if (! array_key_exists('course_id', $validated)) {
+                $validated['course_id'] = ! empty($validated['course_ids']) ? $validated['course_ids'][0] : null;
+            }
             unset($validated['course_ids']);
         }
 
